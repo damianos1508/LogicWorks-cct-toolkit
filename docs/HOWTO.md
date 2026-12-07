@@ -16,7 +16,7 @@ Schritt-für-Schritt-Rezepte. Jedes Beispiel ist mit den Dateien aus dem circuit
 Voraussetzungen: **JDK 21 oder neuer** und **Maven 3.9+** (`java -version`, `mvn -v`).
 
 ```
-git clone https://github.com/<besitzer>/LogicWorks-cct-toolkit.git
+git clone https://github.com/damianos1508/LogicWorks-cct-toolkit.git
 cd LogicWorks-cct-toolkit
 mvn package
 ```

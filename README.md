@@ -19,7 +19,7 @@ und beschreibt es vollständig in **[docs/FORMAT.md](docs/FORMAT.md)**. Schritt-
 Voraussetzungen: JDK 21+, Maven 3.9+. Optional für die Verilog-Simulation: Icarus Verilog.
 
 ```
-git clone <URL dieses Repos>
+git clone https://github.com/damianos1508/LogicWorks-cct-toolkit.git
 cd LogicWorks-cct-toolkit
 mvn package                                        # Tests + target/lwcct.jar
 java -jar target/lwcct.jar info Halbaddierer.cct   # erster Blick in eine Schaltung
