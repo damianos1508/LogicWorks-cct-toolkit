@@ -13,7 +13,7 @@ public final class Main {
             Aufruf: java -jar lwcct.jar <befehl> DATEI.cct [AUSGABE]
               info    DATEI.cct          Typen, Bauteile, Netze und Busse anzeigen
               write   DATEI.cct NEU.cct  ueber das Objektmodell neu schreiben (bytegenau)
-              svg     DATEI.cct [X.svg]  Uebersichtsbild der obersten Ebene
+              svg     DATEI.cct [X.svg]  Uebersichtsbild; mit X.svg auch X.TYP.svg je Unterschaltung
               verilog DATEI.cct [X.v]    strukturelle Verilog-Netzliste
             Ohne AUSGABE schreiben svg und verilog auf die Standardausgabe.""";
 
@@ -42,7 +42,10 @@ public final class Main {
                     }
                     cct.write(target);
                 }
-                case "svg" -> emit(SvgExport.toSvg(cct, cct.top()), target, out);
+                case "svg" -> {
+                    emit(SvgExport.toSvg(cct, cct.top()), target, out);
+                    if (target != null) svgLevels(cct, target, out);
+                }
                 default -> emit(VerilogExport.toVerilog(cct, in.getFileName().toString().replaceFirst("\\.[^.]*$", "")), target, out);
             }
             return 0;
@@ -55,6 +58,21 @@ public final class Main {
     private static void emit(String text, Path target, PrintStream out) throws IOException {
         if (target == null) out.print(text);
         else Files.writeString(target, text, StandardCharsets.UTF_8);
+    }
+
+    /** One more file per subcircuit type next to X.svg: X.TYP.svg. */
+    private static void svgLevels(Cct cct, Path target, PrintStream out) throws IOException {
+        String base = target.getFileName().toString().replaceFirst("\\.svg$", "");
+        java.util.Set<String> used = new java.util.HashSet<>();
+        for (Cct.Type t : cct.types().values()) {
+            Cct.Circuit c = cct.circuitOf(t);
+            if (c == null) continue;
+            String name = (t.name().isEmpty() ? "typ" : t.name()).replaceAll("[^A-Za-z0-9_+-]", "_");
+            if (!used.add(name)) name += "_" + t.key().replace(' ', '_');
+            Path f = target.resolveSibling(base + "." + name + ".svg");
+            emit(SvgExport.toSvg(cct, c), f, out);
+            out.println(f);
+        }
     }
 
     private static void info(Cct cct, Path file, PrintStream out) {

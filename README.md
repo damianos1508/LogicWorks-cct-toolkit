@@ -21,7 +21,7 @@ Teil davon simuliert; ohne iverilog werden diese Tests übersprungen.
 ```
 java -jar target/lwcct.jar info    Halbaddierer.cct            # Typen, Bauteile, Netze, Busse
 java -jar target/lwcct.jar write   Halbaddierer.cct kopie.cct  # über das Modell neu schreiben (bytegleich)
-java -jar target/lwcct.jar svg     Halbaddierer.cct bild.svg   # Übersichtsbild der obersten Ebene
+java -jar target/lwcct.jar svg     Halbaddierer.cct bild.svg   # Übersichtsbild, dazu bild.TYP.svg je Unterschaltung
 java -jar target/lwcct.jar verilog Halbaddierer.cct ha.v       # strukturelle Verilog-Netzliste
 ```
 
@@ -61,7 +61,7 @@ String v   = VerilogExport.toVerilog(c, "Volladdierer");
   (Startwert aus dem gespeicherten Pegel), Wizard-PROM und -RAM – nach den `TestVectors.Dev` der Bibliothek,
   Annahmen stehen in `docs/FORMAT.md` 3.1. Andere Teile werden leere Module („behaviour not modelled“).
   Schalter setzt man im Testbench über `dut.dN.state = …`. Busse/Breakouts entfallen (nur Zeichnung).
-- **SVG**: keine Bauteilsymbole (die PICT-Bilder werden nicht gezeichnet), nur die oberste Ebene.
+- **SVG**: keine Bauteilsymbole (die PICT-Bilder werden nicht gezeichnet), Bauteile sind Kästen.
 - **Bearbeiten**: kein typisiertes Editier-API (Bauteile setzen, verdrahten). Dafür gibt es die Perl-Werkzeuge
   im circuits-Repo (`lw-build`); hier ändert man Knoten direkt.
 - `.clf`-Bibliotheken nur auf Syntaxebene.

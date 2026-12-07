@@ -50,6 +50,15 @@ class MainTest {
     }
 
     @Test
+    void svgWritesOneFilePerSubcircuitLevel(@TempDir Path dir) throws Exception {
+        Path svg = dir.resolve("va.svg");
+        assertEquals(0, run("svg", Fixtures.path("Volladdierer.cct").toString(), svg.toString()));
+        String inner = Files.readString(dir.resolve("va.HalbAddierer.svg"));
+        assertTrue(inner.startsWith("<svg") && inner.contains(">XOR-2<"), inner);
+        assertTrue(out().contains("va.HalbAddierer.svg"), out());
+    }
+
+    @Test
     void exportsToFilesOrStdout(@TempDir Path dir) throws Exception {
         Path svg = dir.resolve("x.svg"), v = dir.resolve("x.v");
         assertEquals(0, run("svg", ha(), svg.toString()));
