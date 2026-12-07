@@ -103,6 +103,12 @@ Beispiel (AND-2 aus `Halbaddierer.cct`, Bild gekürzt):
 - **Länge** `\x95`: Stummellänge, Standard 8C (140).
 - `G1` = Inversionskreis (low-aktiver Eingang, z. B. „AND-3 (2-Inv)"). **[geprüft]**
 
+**Verhalten aus `TestVectors.Dev`**: Bibliothekstypen tragen ihre Prüftabelle als Attribut, z. B.
+`$TIME $I S/ $I R/ $I D $I CLK $E Q/ $E Q` und dann Zeilen mit Werten (`.X` unbekannt, `.DC` egal). Daraus für die
+D-Flipflops **[geprüft]**: steigende CLK-Flanke übernimmt D; `S/`/`R/` wirken sofort und LOW-aktiv. **Ausnahme
+„D Flip Flop n.i. RS“** (n.i. = nicht invertiert): S und R sind HIGH-aktiv, obwohl die Pins `S/` und `R/` heißen
+(Zeile `1 0 0 0 → Q/=0 Q=1`). Für „D Flip Flop En wo/SQ/“ liegen keine Vektoren vor; EN gilt als HIGH-aktiv **[Annahme]**.
+
 Häufige Pinbelegungen: NAND-2 = INA 1, INB 2, OUT 3; „D Flip Flop wo/SQ/" = D 1, CLK 2, R/ 3 (asynchron,
 low-aktiv), Q 4; Wizard-PROM = In0… dann Out0…
 

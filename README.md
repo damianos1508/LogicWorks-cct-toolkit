@@ -53,8 +53,9 @@ String v   = VerilogExport.toVerilog(c, "Volladdierer");
 
 ## Grenzen
 
-- **Verilog**: Nur einfache Gatter (AND/NAND/OR/NOR/XOR/XNOR/NOT/Buffer, auch mit Inversionskreisen) haben
-  Verhalten. Flipflops, Zähler, Register, PROMs, Schalter, Takt usw. werden leere Module mit ihren Pins – die
+- **Verilog**: Verhalten haben einfache Gatter (AND/NAND/OR/NOR/XOR/XNOR/NOT/Buffer, auch mit Inversionskreisen)
+  und die D-Flipflops („D Flip Flop…“: steigende Flanke, asynchrones S/ R/, EN). JK/T-Flipflops, Zähler, Register,
+  PROMs, Schalter, Takt usw. werden leere Module mit ihren Pins – die
   Netzliste ist vollständig, das Verhalten muss man selbst ergänzen. Busse/Breakouts entfallen (nur Zeichnung).
 - **SVG**: keine Bauteilsymbole (die PICT-Bilder werden nicht gezeichnet), nur die oberste Ebene.
 - **Bearbeiten**: kein typisiertes Editier-API (Bauteile setzen, verdrahten). Dafür gibt es die Perl-Werkzeuge

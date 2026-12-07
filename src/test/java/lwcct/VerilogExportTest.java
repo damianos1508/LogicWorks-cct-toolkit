@@ -88,6 +88,47 @@ class VerilogExportTest {
         }
     }
 
+    static Cct.Type type(String name, String... pins) {
+        java.util.List<Cct.Pin> l = new java.util.ArrayList<>();
+        for (String p : pins) l.add(new Cct.Pin(l.size() + 1, p, 0, 0, p.startsWith("Q") ? 1 : 0, Cct.Dir.RIGHT, 0x8C, false));
+        return new Cct.Type("7 1", name, l, null);
+    }
+
+    @Test
+    void dffWithLowActiveResetFromLibraryTestVectors() {
+        assertEquals("""
+                  reg state;
+                  always @(posedge CLK or negedge \\R/ )
+                    if (!\\R/ ) state <= 1'b0;
+                    else state <= D;
+                  assign Q = state;
+                """, VerilogExport.dffBody(type("D Flip Flop wo/SQ/", "D", "CLK", "R/", "Q")));
+    }
+
+    @Test
+    void dffWithSetResetEnableAndInvertedOutput() {
+        assertEquals("""
+                  reg state;
+                  always @(posedge CLK or negedge \\R/  or negedge \\S/ )
+                    if (!\\R/ ) state <= 1'b0;
+                    else if (!\\S/ ) state <= 1'b1;
+                    else if (EN) state <= D;
+                  assign Q = state;
+                  assign \\Q/  = ~state;
+                """, VerilogExport.dffBody(type("D Flip Flop", "S/", "D", "CLK", "EN", "R/", "Q", "Q/")));
+        assertTrue(VerilogExport.dffBody(type("D Flip Flop wo/RSQ/", "D", "CLK", "Q"))
+                .contains("always @(posedge CLK)\n    state <= D;"));
+        assertNull(VerilogExport.dffBody(type("T Flip Flop", "T", "C", "R/", "Q")));
+    }
+
+    @Test
+    void nonInvertedRsVariantHasActiveHighSetReset() {
+        // LogicWorks' own test vectors for "D Flip Flop n.i. RS": S/=1 R/=0 -> Q=1, despite the pin names
+        String v = VerilogExport.toVerilog(Fixtures.load("DFF3BitZaehler.cct"), "DFF3BitZaehler");
+        assertTrue(v.contains("always @(posedge CLK or posedge \\R/  or posedge \\S/ )\n    if (\\R/ ) state <= 1'b0;"), v);
+        assertFalse(v.contains("behaviour not modelled\nmodule D_Flip_Flop"), v);
+    }
+
     static int count(String s, String part) {
         return s.split(Pattern.quote(part), -1).length - 1;
     }
