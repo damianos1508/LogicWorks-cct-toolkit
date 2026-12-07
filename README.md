@@ -3,12 +3,33 @@
 Java-Bibliothek und Kommandozeile für LogicWorks-4-Schaltungen (`.cct`): einlesen, als Objektmodell darstellen,
 bytegenau zurückschreiben, nach SVG oder Verilog exportieren. Keine Laufzeit-Abhängigkeiten, Java 21+.
 
-Das Dateiformat ist in **[docs/FORMAT.md](docs/FORMAT.md)** beschrieben.
+LogicWorks speichert Schaltungen in einem undokumentierten Binärformat. Dieses Projekt hat es nachgebaut
+und beschreibt es vollständig in **[docs/FORMAT.md](docs/FORMAT.md)**. Schritt-für-Schritt-Rezepte stehen in
+**[docs/HOWTO.md](docs/HOWTO.md)**.
+
+## Was es kann
+
+- **Lesen und zurückschreiben, bytegleich:** Jede Datei aus dem Testkorpus wird gelesen und Byte für Byte gleich zurückgeschrieben. Eine Änderung bleibt auf die geänderte Stelle beschränkt.
+- **Objektmodell:** Typen mit Pins und Symbol, Bauteile mit Lage, Netze mit Leitungen und Anschlüssen, Busse, Unterschaltungen auf allen Ebenen.
+- **SVG:** Bauteile mit ihrem echten LogicWorks-Symbol (aus dem eingebetteten QuickDraw-PICT), richtig gedreht und gespiegelt, dazu Leitungen und Busse. Pro Unterschaltung ein eigenes Bild.
+- **Verilog:** strukturelle Netzliste, ein Modul je Unterschaltung, Verhaltensmodelle für die üblichen Bibliotheksteile (Flipflops, Register, Zähler, Schieberegister, Mux, Decoder, Tristate, Takt, Schalter, Wizard-PROM/-RAM). Die Modelle sind gegen die Testvektoren der Bibliothek geprüft und laufen in Icarus Verilog.
+
+## Schnellstart
+
+Voraussetzungen: JDK 21+, Maven 3.9+. Optional für die Verilog-Simulation: Icarus Verilog.
+
+```
+git clone <URL dieses Repos>
+cd LogicWorks-cct-toolkit
+mvn package                                        # Tests + target/lwcct.jar
+java -jar target/lwcct.jar info Halbaddierer.cct   # erster Blick in eine Schaltung
+```
 
 ## Bauen
 
 ```
-mvn package          # Tests + target/lwcct.jar
+mvn package                # Tests + target/lwcct.jar
+mvn package -DskipTests    # nur das Jar
 ```
 
 Die Tests lesen zusätzlich alle `.cct`/`.clf` unter `C:\Schaltungen`, falls vorhanden
@@ -66,3 +87,15 @@ String v   = VerilogExport.toVerilog(c, "Volladdierer");
 - **Bearbeiten**: kein typisiertes Editier-API (Bauteile setzen, verdrahten). Dafür gibt es die Perl-Werkzeuge
   im circuits-Repo (`lw-build`); hier ändert man Knoten direkt.
 - `.clf`-Bibliotheken nur auf Syntaxebene.
+
+## Projektaufbau
+
+```
+src/main/java/lwcct/   Node, Cct, Pict, SvgExport, VerilogExport, PartModels, Main
+src/test/java/lwcct/   JUnit-Tests (Fixtures, Korpus, Symbole, Icarus)
+src/test/resources/    kleine Beispielschaltungen als Fixtures
+docs/FORMAT.md         Dateiformat (mit [geprüft]/[Test]/[Annahme] je Aussage)
+docs/HOWTO.md          Rezepte: ansehen, Bild, Simulation, Datei ändern, Tests
+```
+
+Entwickelt testgetrieben. Jede Formatregel in `FORMAT.md` hat einen Test, der sie an echten Dateien prüft.
