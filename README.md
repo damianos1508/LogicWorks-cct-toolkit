@@ -12,7 +12,9 @@ mvn package          # Tests + target/lwcct.jar
 ```
 
 Die Tests lesen zusätzlich alle `.cct`/`.clf` unter `C:\Schaltungen`, falls vorhanden
-(anderer Ordner: `mvn test -Dlwcct.corpus=PFAD`).
+(anderer Ordner: `mvn test -Dlwcct.corpus=PFAD`). Ist Icarus Verilog installiert (`winget install Icarus.Verilog`,
+Standardpfad `C:\iverilog\bin`, sonst `-Dlwcct.iverilog=PFAD`), wird jeder Verilog-Export damit übersetzt und ein
+Teil davon simuliert; ohne iverilog werden diese Tests übersprungen.
 
 ## Kommandozeile
 
