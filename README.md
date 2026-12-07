@@ -51,14 +51,16 @@ String v   = VerilogExport.toVerilog(c, "Volladdierer");
 | `Cct` | Objektmodell: `Type`, `Pin`, `Device`, `Net`, `Bus`, `Segment`, `Attach`, `Circuit` |
 | `SvgExport` | Leitungen, Busse, Pin-Stummel wie gespeichert; Bauteile als beschriftete Kästen |
 | `VerilogExport` | Module für Unterschaltungen, Gatter als Verilog-Primitive, Ports, Konstanten |
+| `PartModels` | Verhaltensmodelle der Bibliotheksteile (intern, von `VerilogExport` genutzt) |
 | `Main` | Kommandozeile |
 
 ## Grenzen
 
-- **Verilog**: Verhalten haben einfache Gatter (AND/NAND/OR/NOR/XOR/XNOR/NOT/Buffer, auch mit Inversionskreisen)
-  und die D-Flipflops („D Flip Flop…“: steigende Flanke, asynchrones S/ R/, EN). JK/T-Flipflops, Zähler, Register,
-  PROMs, Schalter, Takt usw. werden leere Module mit ihren Pins – die
-  Netzliste ist vollständig, das Verhalten muss man selbst ergänzen. Busse/Breakouts entfallen (nur Zeichnung).
+- **Verilog**: Verhalten haben einfache Gatter (auch mit Inversionskreisen) und die üblichen Bibliotheksteile:
+  D/JK/T-Flipflops, Reg-n, Counter-n, Shift Reg-n, Mux, Decoder, Tristate-Puffer, Takt, Schalter/Hex-Tastatur
+  (Startwert aus dem gespeicherten Pegel), Wizard-PROM und -RAM – nach den `TestVectors.Dev` der Bibliothek,
+  Annahmen stehen in `docs/FORMAT.md` 3.1. Andere Teile werden leere Module („behaviour not modelled“).
+  Schalter setzt man im Testbench über `dut.dN.state = …`. Busse/Breakouts entfallen (nur Zeichnung).
 - **SVG**: keine Bauteilsymbole (die PICT-Bilder werden nicht gezeichnet), nur die oberste Ebene.
 - **Bearbeiten**: kein typisiertes Editier-API (Bauteile setzen, verdrahten). Dafür gibt es die Perl-Werkzeuge
   im circuits-Repo (`lw-build`); hier ändert man Knoten direkt.

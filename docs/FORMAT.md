@@ -107,7 +107,26 @@ Beispiel (AND-2 aus `Halbaddierer.cct`, Bild gekürzt):
 `$TIME $I S/ $I R/ $I D $I CLK $E Q/ $E Q` und dann Zeilen mit Werten (`.X` unbekannt, `.DC` egal). Daraus für die
 D-Flipflops **[geprüft]**: steigende CLK-Flanke übernimmt D; `S/`/`R/` wirken sofort und LOW-aktiv. **Ausnahme
 „D Flip Flop n.i. RS“** (n.i. = nicht invertiert): S und R sind HIGH-aktiv, obwohl die Pins `S/` und `R/` heißen
-(Zeile `1 0 0 0 → Q/=0 Q=1`). Für „D Flip Flop En wo/SQ/“ liegen keine Vektoren vor; EN gilt als HIGH-aktiv **[Annahme]**.
+(Zeile `1 0 0 0 → Q/=0 Q=1`). „D Flip Flop En wo/SQ/“: EN HIGH-aktiv, EN=0 hält bei Flanke **[geprüft]**.
+
+Weitere Bibliotheksteile nach ihren Vektoren (`lwcct.PartModels`, jede Regel in `PartModelsTest` gegen die
+Vektorzeilen mit Icarus Verilog simuliert) **[Test]**:
+
+| Teil | Verhalten |
+|---|---|
+| T Flip Flop | steigende C-Flanke kippt bei T=1; R/ asynchron LOW-aktiv |
+| JK Flip Flop (n.i.) | J K wie üblich bei C-Flanke; S R asynchron; S und R zugleich → Q = Q/ = 1. Flankenrichtung steigend **[Annahme]**: die Vektoren geben nur Pulse `.C` |
+| Reg-n | steigende CLK übernimmt D; CLR asynchron HIGH-aktiv („inv CLR“: LOW-aktiv) |
+| Counter-n | CLR asynchron HIGH; Flanke: LD=0 lädt D (EN egal), sonst EN=0 zählt (UP=1 auf, 0 ab); CO=0 am letzten Zustand der Zählrichtung |
+| Shift Reg-n | Flanke: LD=0 lädt D, sonst schiebt Q0→Q1…, SI nach Q0 |
+| Mux-n | Q = D[S]; EN (mit Inversionskreis) inaktiv → Q = **1** (T.S.-Varianten: Z) |
+| Decoder-n | gewählter Ausgang 0, Rest 1; EN/ = 1 → alle 1 |
+| Buffer-n T.S. | Q = D bei aktivem Enable, sonst Z |
+| Binary Switch, Hex Keyboard | Startwert = gespeicherter Pegel der Netze, sonst Z |
+| Clock | Bauteil-Attribut `(\x83(\x84 37)(G1041002)(g "10,10"))` (Delay.Dev) = HIGH-Zeit,LOW-Zeit; beginnt HIGH wie lw-sim **[Annahme]** |
+| Wizard-PROM | Daten aus `(e(r …))`, siehe 3.2 – gegen die Hex-Datei geprüft, aus der er erzeugt wurde |
+| Wizard-RAM | schreibt DI an A, solange /WE=0 (pegelgesteuert); /CE, /OE ignoriert **[Annahme]** |
+| TSBUF4 (74xx) | PIN1–4 → PIN5–8 bei PIN9=0, sonst Z **[Annahme]** (keine Vektoren, Regel aus lw-sim) |
 
 Häufige Pinbelegungen: NAND-2 = INA 1, INB 2, OUT 3; „D Flip Flop wo/SQ/" = D 1, CLK 2, R/ 3 (asynchron,
 low-aktiv), Q 4; Wizard-PROM = In0… dann Out0…
@@ -116,7 +135,8 @@ low-aktiv), Q 4; Wizard-PROM = In0… dann Out0…
 
 `(e(r Daten))`: 8 Byte Kopf (`00 01 80 00 00 00` + 2 Byte Länge der Masken), danach je Ausgang j eine Wertemaske
 und eine Unbekannt-Maske mit je 2^n Bit, little endian, Bit a = Adresse a. LogicWorks ordnet die Datenspalten den
-Ausgängen in Pin-Reihenfolge zu. **[geprüft]** (Im Objektmodell nicht ausgewertet; Zugriff über `type.node()`.)
+Ausgängen in Pin-Reihenfolge zu. **[geprüft]** (Im Objektmodell nicht ausgewertet; Zugriff über `type.node()`;
+der Verilog-Export macht daraus eine ROM-Tabelle, unbekannte Bits als `x`.)
 
 ### 3.3 Breakout (Bus-Abzweig)
 

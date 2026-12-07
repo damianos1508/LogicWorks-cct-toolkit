@@ -102,7 +102,7 @@ class VerilogExportTest {
                     if (!\\R/ ) state <= 1'b0;
                     else state <= D;
                   assign Q = state;
-                """, VerilogExport.dffBody(type("D Flip Flop wo/SQ/", "D", "CLK", "R/", "Q")));
+                """, PartModels.body(type("D Flip Flop wo/SQ/", "D", "CLK", "R/", "Q")));
     }
 
     @Test
@@ -115,10 +115,9 @@ class VerilogExportTest {
                     else if (EN) state <= D;
                   assign Q = state;
                   assign \\Q/  = ~state;
-                """, VerilogExport.dffBody(type("D Flip Flop", "S/", "D", "CLK", "EN", "R/", "Q", "Q/")));
-        assertTrue(VerilogExport.dffBody(type("D Flip Flop wo/RSQ/", "D", "CLK", "Q"))
+                """, PartModels.body(type("D Flip Flop", "S/", "D", "CLK", "EN", "R/", "Q", "Q/")));
+        assertTrue(PartModels.body(type("D Flip Flop wo/RSQ/", "D", "CLK", "Q"))
                 .contains("always @(posedge CLK)\n    state <= D;"));
-        assertNull(VerilogExport.dffBody(type("T Flip Flop", "T", "C", "R/", "Q")));
     }
 
     @Test

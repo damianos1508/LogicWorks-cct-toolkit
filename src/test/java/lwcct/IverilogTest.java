@@ -32,20 +32,36 @@ class IverilogTest {
 
     /** Compiles the sources, runs them if a testbench prints; returns stdout (compile errors fail the test). */
     String run(String... sources) throws Exception {
+        return run(dir, sources);
+    }
+
+    static String run(Path dir, String... sources) throws Exception {
+        String compile = compile(dir, sources);
+        return exec(List.of(tool("vvp").toString(), dir.resolve("sim").toString())) + compile;
+    }
+
+    static String compile(Path dir, String... sources) throws Exception {
         List<String> cmd = new ArrayList<>(List.of(tool("iverilog").toString(), "-o", dir.resolve("sim").toString()));
         for (int i = 0; i < sources.length; i++) {
             Path f = dir.resolve("f" + i + ".v");
             Files.writeString(f, sources[i], StandardCharsets.UTF_8);
             cmd.add(f.toString());
         }
-        String compile = exec(cmd);
-        return exec(List.of(tool("vvp").toString(), dir.resolve("sim").toString())) + compile;
+        return exec(cmd);
     }
 
     static String exec(List<String> cmd) throws Exception {
         Process p = new ProcessBuilder(cmd).redirectErrorStream(true).start();
-        String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-        assumeTrue(p.waitFor(60, TimeUnit.SECONDS));
+        // read in the background: a free-running clock model never ends a simulation without $finish
+        var reader = java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+            try { return new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8); }
+            catch (IOException e) { return e.toString(); }
+        });
+        if (!p.waitFor(60, TimeUnit.SECONDS)) {
+            p.destroyForcibly();
+            throw new AssertionError("timeout: " + String.join(" ", cmd));
+        }
+        String out = reader.get();
         assertEquals(0, p.exitValue(), String.join(" ", cmd) + "\n" + out);
         return out;
     }
@@ -58,7 +74,7 @@ class IverilogTest {
     @MethodSource("files")
     void everyExportCompiles(Path file) throws Exception {
         assumeTrue(Files.size(file) > 0);
-        run(VerilogExport.toVerilog(Cct.read(file), "top"));
+        compile(dir, VerilogExport.toVerilog(Cct.read(file), "top"));
     }
 
     @Test
@@ -92,6 +108,7 @@ class IverilogTest {
                     r=0; d=1; #1 clk=1; #1 $display("edge %0d", q);
                     d=0; #1 $display("hold %0d", q);
                     clk=0; #1 clk=1; #1 $display("edge %0d", q);
+                    $finish(0);   // the exported top module has a free-running clock
                   end
                 endmodule
                 """;
