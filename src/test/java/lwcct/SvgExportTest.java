@@ -1,0 +1,77 @@
+package lwcct;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
+import javax.xml.parsers.DocumentBuilderFactory;
+import org.junit.jupiter.api.Test;
+import org.w3c.dom.Document;
+import org.w3c.dom.Element;
+import org.w3c.dom.NodeList;
+
+class SvgExportTest {
+
+    static Document xml(String svg) throws Exception {
+        return DocumentBuilderFactory.newInstance().newDocumentBuilder()
+                .parse(new ByteArrayInputStream(svg.getBytes(StandardCharsets.UTF_8)));
+    }
+
+    static NodeList group(Document d, String cls) {
+        NodeList gs = d.getElementsByTagName("g");
+        for (int i = 0; i < gs.getLength(); i++) {
+            Element g = (Element) gs.item(i);
+            if (g.getAttribute("class").equals(cls)) return g.getChildNodes();
+        }
+        throw new AssertionError("keine Gruppe " + cls);
+    }
+
+    static int count(NodeList l, String tag) {
+        int n = 0;
+        for (int i = 0; i < l.getLength(); i++) if (l.item(i).getNodeName().equals(tag)) n++;
+        return n;
+    }
+
+    @Test
+    void oneLinePerWireAndStub() throws Exception {
+        Cct c = Fixtures.load("TFF3BitZaehler.cct");
+        Document d = xml(SvgExport.toSvg(c, c.top()));
+        assertEquals("svg", d.getDocumentElement().getNodeName());
+        long wires = c.top().nets().stream().mapToLong(n -> n.wires().size()).sum();
+        long busWires = c.top().buses().stream().mapToLong(b -> b.wires().size()).sum();
+        long stubs = c.top().nets().stream().flatMap(n -> n.pins().stream()).filter(p -> p.stub() != null).count()
+                + c.top().buses().stream().flatMap(b -> b.pins().stream()).filter(p -> p.stub() != null).count();
+        assertEquals(wires, count(group(d, "wires"), "line"));
+        assertEquals(busWires, count(group(d, "buses"), "line"));
+        assertEquals(stubs, count(group(d, "pins"), "line"));
+        assertTrue(count(group(d, "dots"), "circle") > 0);
+    }
+
+    @Test
+    void boxesForPartsButNotForBreakouts() throws Exception {
+        Cct c = Fixtures.load("TFF3BitZaehler.cct");
+        long breakouts = c.top().devices().stream().filter(dv -> c.typeOf(dv).name().equals("Breakout")).count();
+        Document d = xml(SvgExport.toSvg(c, c.top()));
+        assertEquals(c.top().devices().size() - breakouts, count(group(d, "devices"), "rect"));
+    }
+
+    @Test
+    void namesAreShownAndEscaped() throws Exception {
+        Cct c = Fixtures.load("Halbaddierer.cct");
+        c.top().devices().get(2).nameNode().setStr("a<&>");
+        String svg = SvgExport.toSvg(Cct.parse(c.toBytes()), Cct.parse(c.toBytes()).top());
+        assertTrue(xml(svg).getDocumentElement().getTextContent().contains("a<&>"));
+        assertTrue(svg.contains(">carry<"));
+    }
+
+    @Test
+    void viewBoxCoversDrawing() throws Exception {
+        Cct c = Fixtures.load("Halbaddierer.cct");
+        String[] vb = xml(SvgExport.toSvg(c, c.top())).getDocumentElement().getAttribute("viewBox").split(" ");
+        int x0 = Integer.parseInt(vb[0]), y0 = Integer.parseInt(vb[1]);
+        int x1 = x0 + Integer.parseInt(vb[2]), y1 = y0 + Integer.parseInt(vb[3]);
+        for (Cct.Net n : c.top().nets())
+            for (Cct.Segment s : n.wires())
+                assertTrue(s.x1() > x0 && s.x2() < x1 && s.y1() > y0 && s.y2() < y1, s.toString());
+    }
+}
