@@ -48,11 +48,12 @@ class SvgExportTest {
     }
 
     @Test
-    void boxesForPartsButNotForBreakouts() throws Exception {
+    void symbolOrBoxForPartsButNotForBreakouts() throws Exception {
         Cct c = Fixtures.load("TFF3BitZaehler.cct");
         long breakouts = c.top().devices().stream().filter(dv -> c.typeOf(dv).name().equals("Breakout")).count();
         Document d = xml(SvgExport.toSvg(c, c.top()));
-        assertEquals(c.top().devices().size() - breakouts, count(group(d, "devices"), "rect"));
+        assertEquals(c.top().devices().size() - breakouts, count(group(d, "devices"), "rect") + count(group(d, "symbols"), "g"));
+        assertEquals(0, count(group(d, "devices"), "rect"), "every part here has a library symbol");
     }
 
     @Test

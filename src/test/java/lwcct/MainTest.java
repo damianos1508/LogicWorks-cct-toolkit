@@ -54,7 +54,7 @@ class MainTest {
         Path svg = dir.resolve("va.svg");
         assertEquals(0, run("svg", Fixtures.path("Volladdierer.cct").toString(), svg.toString()));
         String inner = Files.readString(dir.resolve("va.HalbAddierer.svg"));
-        assertTrue(inner.startsWith("<svg") && inner.contains(">XOR-2<"), inner);
+        assertTrue(inner.startsWith("<svg") && inner.contains("<g transform=\"matrix("), inner);
         assertTrue(out().contains("va.HalbAddierer.svg"), out());
     }
 

@@ -10,7 +10,7 @@ import java.util.function.IntFunction;
 /**
  * Verilog behaviour of the LogicWorks library parts used in practice. Each model follows the part's own
  * TestVectors.Dev attribute in Simulation Logic.clf (checked in PartModelsTest); where a library has no
- * vectors, the rule is that of lw-sim and is marked as an assumption. See docs/FORMAT.md, section 3.4.
+ * vectors, the rule is that of lw-sim and is marked as an assumption. See docs/FORMAT.md, section 3.1.
  */
 final class PartModels {
     private final Cct.Type t;

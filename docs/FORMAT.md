@@ -22,6 +22,8 @@ Eine Datei ist **ein** binärsicherer S-Ausdruck. Ein Record ist
 - **Inhalt** = beliebige Folge aus Text (Atome) und Kind-Records, auch gemischt: `(94(7…)(7…))` hat das Atom `4`
   und zwei Kinder. Leerzeichen trennen Atome. **[Test: NodeTest]**
 - **Zahlen** sind hexadezimal in Großbuchstaben, negative mit `-`: `(W8C -460)` = (140, −1120). **[geprüft]**
+  Koordinaten sind 16 Bit: generierte Dateien schreiben −25076 auch als `9E0C`, und Positionen am Rand laufen
+  über (32830 ≙ −32706). Das Modell liest sie vorzeichenbehaftet 16 Bit. **[Test]**
 - **Strings** haben eine Längenangabe und **kein** schließendes Anführungszeichen:
   `(g5 "Hallo)` – Muster `(Tag [Leerzeichen]LÄNGE Leerzeichen " Bytes)`. Der Inhalt darf `(`, `)` und
   Zeilenumbrüche enthalten, er wird nur über die Länge übersprungen. Das gilt für jeden Tag (`g`, `h`, `j`, …);
@@ -80,8 +82,8 @@ Beispiel (AND-2 aus `Halbaddierer.cct`, Bild gekürzt):
 |---|---|
 | `U g i` | **Typschlüssel**. Bauteile verweisen mit `(X g i)` darauf. Gruppe ist für Bibliotheksteile frei wählbar (nur eindeutig), **Unterschaltungen müssen Gruppe 48 haben**, sonst simuliert LogicWorks sie nicht. **[geprüft]** |
 | `j` | Name, rechts evtl. mit Leerzeichen aufgefüllt. Fehlt bei den namenlosen Gattern der 74181-Innenschaltung (7400DEVS): Gruppe 1 = AND, 2 = NAND. **[geprüft]** |
-| `c(r PICT)` | Symbol als QuickDraw-v1-PICT, 1 PICT-Pixel = 14 Einheiten. |
-| `\x9B` | Rahmen des Symbols. |
+| `c(r PICT)` | Symbol als QuickDraw-v1-PICT, 1 PICT-Pixel = 14 Einheiten (siehe 3.4). |
+| `\x9B` | Rahmen des Symbols (links oben rechts unten, absolut in PICT-Einheiten×14). Seine linke obere Ecke ist der Ursprung der Typ-Koordinaten: Pin-`W` wird davon aus gemessen. **[Test]** |
 | `(\x83(\x85(g "Name))(G..)(g "Wert))` | Attribut mit Namen inline (LibPath, LibName, TestVectors.Dev, …). |
 | `9 n nIn nOut` | Pinliste; danach je Pin ein `7`-Record. |
 | `e(r ..)` | Daten eines Wizard-PROM/RAM, siehe 3.2. |
@@ -144,6 +146,22 @@ Typ „Breakout", Schlüssel `29 n`. Pin 1 „Bus", Art 7, bei (0,46), Richtung 
 Signal-Pins bei (8C, i·8C), Länge D2. LogicWorks benennt die Signal-Pins nach den Signalen (`Bus u q0`), Typen
 werden über Instanzen hinweg wiederverwendet. **[geprüft]**
 
+### 3.4 Symbol (PICT)
+
+`(c(r …))` ist ein QuickDraw-PICT Version 1: Größenwort, picFrame (oben links unten rechts), `11 01`, dann
+Opcodes mit 1 Byte bis `FF`. Typ-Koordinate = PICT-Pixel × 14 − linke obere Ecke von `\x9B`. **[Test]**
+Vorkommende Opcodes: Linien `20–23`, Rechteck/Oval `30–5C`, Bögen `60–6C` (Winkel 0 = 12 Uhr, im
+Uhrzeigersinn), Polygone `70–7C`, Text `28–2B`, Stift/Füllmuster `09`/`0A`, Fonts `03 04 0D 2C 2E`,
+Kommentare `A0`/`A1`. LogicWorks-eigenheiten:
+
+- Gatter werden erst mit **weißem Stiftmuster** (`09 00…00`) per `61 paintArc` ausgefüllt, dann umrandet.
+- Pin- und Titeltexte von Unterschaltungs-Symbolen stehen in Langkommentaren `A1 0F9B`: `"LOGK"`, v, h,
+  Ausrichtung (0/1 links, 2 Mitte, 3 rechts), Flags, Länge, Text. `0F9C–0F9F` tragen Font und Farben.
+- Das Längenwort von `2C` (Fontname) ist manchmal falsch (Hex Keyboard: 10 für „Arial“, also 8 Byte);
+  verlässlich ist das Pascal-Längenbyte nach der 2-Byte-Font-ID. **[Test]**
+
+`Pict.toSvg` setzt das in SVG-Elemente um (alle Symbole im Korpus, `SymbolTest`).
+
 ## 4. Schaltung `(E …)`
 
 ```
@@ -167,8 +185,13 @@ Bauteil 3, Typ `3E 1` (Port In), Name „a" mit Beschriftung bei (−658, −2B5
 
 - **ID** ist hexadezimal. In einer Unterschaltung müssen die IDs lückenlos 1…N sein, sonst lehnt LogicWorks die
   Datei mit Code 3217 ab. **[geprüft]**
-- **Lage** `I`: fehlt = normal, `A` = gespiegelt, sonst gedreht/gespiegelt (gesehen: 0, 1, 2, 8, 9, A, B). Die
-  übrigen Codes sind nicht entschlüsselt; das SVG nutzt deshalb die gespeicherten Stummel.
+- **Lage** `I` (hex) = Spiegelbit 8 (oben↔unten, zuerst angewendet) + Drehung: 0 = 90° gegen den Uhrzeigersinn
+  (Bildschirm, y nach unten), 1 = 90° im Uhrzeigersinn, 2 = 180°, 3 oder fehlt = keine. Also `A` = links↔rechts
+  gespiegelt, `B` = oben↔unten. Danach wird die Box [0, ⌈picBreite⌉₇₀] × [0, ⌈picHöhe⌉₇₀] (PICT-Rahmen ×14,
+  auf das 70er-Raster aufgerundet) so verschoben, dass ihre linke obere Ecke auf `W` liegt. Beispiel Port Out
+  (Bild 224×154 → Box 280×210) mit `IA` bei W (2660, −1330): Pin (210, 70) → (2660+280−210, −1330+70).
+  Geprüft an jedem Stummel des Korpus (`SymbolTest`, Codes 0 1 2 8 9 A B) **[Test]**; `Cct.placement` liefert
+  die Matrix. Ausnahme: lw-build spiegelt Teile mit nur einem Pin um 210 falsch (`eigene_innen.cct`).
 - **Name**: Attribut mit `G151106` (sichtbar) bzw. `G141106` (versteckt).
 - **Instanzkopie** `E(G20000)` in Instanzen von Unterschaltungen: LogicWorks simuliert eine Instanz nur, wenn sie
   diese Kopie hat. Dateien, die LogicWorks neu gespeichert hat, haben die Innenschaltung manchmal **nur** hier.
@@ -257,6 +280,8 @@ Das Modell ist eine Sicht. Änderungen gehen über die Knoten (`Node.setStr`, Ki
 
 ## 7. Bekannte Lücken
 
-- Bedeutung der Lage-Codes außer `A` (gespiegelt) ungeklärt.
+- Lage-Codes `3` und `9` sind im Korpus nicht (bzw. nur an Teilen mit Pins auf einer Linie) belegt; ihre
+  Bedeutung folgt aus dem Schema Spiegelbit + Drehung **[Annahme]**.
 - Records `3`, `v`, `1`, `2`, `K1`, `^` (Ansicht, Druck, Blatt) sind nur teilweise verstanden und werden nur durchgereicht.
-- PICT-Symbole werden nicht gezeichnet; das SVG zeigt Kästen.
+- PICT: Clip-Regionen werden ignoriert, Muster nur als weiß/schwarz gedeutet, Bitmaps (`90`/`98`) nicht
+  unterstützt – ein solches Symbol wird ein Kasten.

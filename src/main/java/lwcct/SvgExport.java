@@ -7,8 +7,9 @@ import java.util.Map;
 
 /**
  * Overview drawing of one circuit level as SVG, in file coordinates (y down, like LogicWorks).
- * Wires, bus lines and pin stubs are drawn exactly as stored. Part symbols are not reproduced:
- * a part is a box around the inner ends of its pins, labelled with its name and type.
+ * Wires, bus lines and pin stubs are drawn exactly as stored; parts with their library symbol (PICT, see
+ * {@link Pict}) placed by {@link Cct#placement}. A part without a usable picture becomes a box around the
+ * inner ends of its pins, labelled with its name and type.
  */
 public final class SvgExport {
     private SvgExport() {}
@@ -16,7 +17,7 @@ public final class SvgExport {
     public static String toSvg(Cct cct, Cct.Circuit c) {
         Extent ext = new Extent();
         StringBuilder wires = new StringBuilder(), buses = new StringBuilder(), pins = new StringBuilder(),
-                dots = new StringBuilder(), boxes = new StringBuilder(), labels = new StringBuilder();
+                dots = new StringBuilder(), boxes = new StringBuilder(), symbols = new StringBuilder(), labels = new StringBuilder();
         Map<String, List<int[]>> bodies = new LinkedHashMap<>();
 
         for (Cct.Net n : c.nets()) {
@@ -36,6 +37,20 @@ public final class SvgExport {
         for (Cct.Device d : c.devices()) {
             Cct.Type t = cct.typeOf(d);
             if (t != null && t.pins().stream().anyMatch(p -> p.code() == 7)) continue;   // breakout: just bus + stubs
+            String symbol = t == null ? null : Pict.toSvg(t);
+            if (symbol != null) {
+                int[] m = cct.placement(d), f = Pict.frame(t);
+                int x0 = Integer.MAX_VALUE, y0 = Integer.MAX_VALUE;
+                for (int[] p : new int[][] {{f[0], f[1]}, {f[2], f[1]}, {f[0], f[3]}, {f[2], f[3]}}) {
+                    int x = m[0] * p[0] + m[2] * p[1] + m[4], y = m[1] * p[0] + m[3] * p[1] + m[5];
+                    ext.add(x, y);
+                    x0 = Math.min(x0, x);
+                    y0 = Math.min(y0, y);
+                }
+                symbols.append(String.format("<g transform=\"matrix(%d %d %d %d %d %d)\">%s</g>%n", m[0], m[1], m[2], m[3], m[4], m[5], symbol));
+                if (d.name() != null) text(labels, x0, y0 - 40, d.name(), "name");
+                continue;
+            }
             List<int[]> pts = bodies.getOrDefault(d.id(), new ArrayList<>());
             if (pts.isEmpty() && t != null)   // shortcut: unconnected parts are placed unrotated, fine for an overview
                 t.pins().forEach(p -> pts.add(new int[] {d.x() + p.x(), d.y() + p.y()}));
@@ -61,6 +76,7 @@ public final class SvgExport {
                 + "<g class=\"wires\" stroke=\"#c00\" stroke-width=\"14\">\n" + wires + "</g>\n"
                 + "<g class=\"buses\" stroke=\"#06c\" stroke-width=\"56\">\n" + buses + "</g>\n"
                 + "<g class=\"pins\" stroke=\"#000\" stroke-width=\"12\">\n" + pins + "</g>\n"
+                + "<g class=\"symbols\" stroke=\"#000\" stroke-width=\"14\" fill=\"none\" font-family=\"Arial\">\n" + symbols + "</g>\n"
                 + "<g class=\"devices\" stroke=\"#000\" stroke-width=\"16\" fill=\"#f4f4f4\">\n" + boxes + "</g>\n"
                 + "<g class=\"dots\" fill=\"#c00\">\n" + dots + "</g>\n"
                 + "<g class=\"labels\" font-family=\"Arial\" font-size=\"150\" fill=\"#606\">\n" + labels + "</g>\n"

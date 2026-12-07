@@ -49,7 +49,7 @@ String v   = VerilogExport.toVerilog(c, "Volladdierer");
 |---|---|
 | `Node` | verlustfreier S-Ausdruck-Parser/-Schreiber (auch `.clf`) |
 | `Cct` | Objektmodell: `Type`, `Pin`, `Device`, `Net`, `Bus`, `Segment`, `Attach`, `Circuit` |
-| `SvgExport` | Leitungen, Busse, Pin-Stummel wie gespeichert; Bauteile als beschriftete Kästen |
+| `SvgExport` | Leitungen, Busse, Pin-Stummel wie gespeichert; Bauteile mit ihrem Symbol (`Pict`, `Cct.placement`) |
 | `VerilogExport` | Module für Unterschaltungen, Gatter als Verilog-Primitive, Ports, Konstanten |
 | `PartModels` | Verhaltensmodelle der Bibliotheksteile (intern, von `VerilogExport` genutzt) |
 | `Main` | Kommandozeile |
@@ -61,7 +61,8 @@ String v   = VerilogExport.toVerilog(c, "Volladdierer");
   (Startwert aus dem gespeicherten Pegel), Wizard-PROM und -RAM – nach den `TestVectors.Dev` der Bibliothek,
   Annahmen stehen in `docs/FORMAT.md` 3.1. Andere Teile werden leere Module („behaviour not modelled“).
   Schalter setzt man im Testbench über `dut.dN.state = …`. Busse/Breakouts entfallen (nur Zeichnung).
-- **SVG**: keine Bauteilsymbole (die PICT-Bilder werden nicht gezeichnet), Bauteile sind Kästen.
+- **SVG**: Bauteile mit ihrem Bibliothekssymbol (PICT) in richtiger Lage; Bitmaps, Clip-Regionen und
+  Grautöne der PICTs werden nicht nachgebildet (ein nicht lesbares Symbol wird ein Kasten).
 - **Bearbeiten**: kein typisiertes Editier-API (Bauteile setzen, verdrahten). Dafür gibt es die Perl-Werkzeuge
   im circuits-Repo (`lw-build`); hier ändert man Knoten direkt.
 - `.clf`-Bibliotheken nur auf Syntaxebene.

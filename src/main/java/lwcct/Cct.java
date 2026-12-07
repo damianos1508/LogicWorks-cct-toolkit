@@ -111,6 +111,34 @@ public final class Cct {
     }
 
     /**
+     * Where a device's type coordinates (pin points, symbol) land in the circuit, as SVG matrix
+     * {a, b, c, d, e, f}: x' = a x + c y + e, y' = b x + d y + f. Orientation code I = 8 (mirror top-bottom,
+     * applied first) + rotation: 0 = 90° counter-clockwise on screen, 1 = 90° clockwise, 2 = 180°, 3 or missing
+     * = none. The type's box (picture frame, rounded up to the 70 grid) is then moved so its top left is W.
+     */
+    public int[] placement(Device d) {
+        int code = d.orientation.isEmpty() ? 3 : Integer.parseInt(d.orientation, 16);
+        int[][] rot = {{0, 1, -1, 0}, {0, -1, 1, 0}, {-1, 0, 0, -1}, {1, 0, 0, 1}};   // {a, c, b, d}
+        int[] r = rot[code & 3];
+        int m = (code & 8) != 0 ? -1 : 1;   // mirror: y -> -y
+        int a = r[0], c = r[1] * m, b = r[2], dd = r[3] * m;
+        Type t = typeOf(d);
+        int[] f = t == null ? null : Pict.frame(t);
+        int w = 0, h = 0;
+        if (f != null) {
+            w = up70(f[2] - f[0]);
+            h = up70(f[3] - f[1]);
+        }
+        // the box corner that ends up top left
+        int e = d.x - Math.min(0, a * w) - Math.min(0, c * h), ff = d.y - Math.min(0, b * w) - Math.min(0, dd * h);
+        return new int[] {a, b, c, dd, e, ff};
+    }
+
+    private static int up70(int v) {
+        return (v + 69) / 70 * 70;
+    }
+
+    /**
      * Inner circuit of a subcircuit type, or null for library parts. Taken from the type itself,
      * else from an instance copy (files re-saved by LogicWorks may keep it only there).
      */
@@ -174,7 +202,7 @@ public final class Cct {
             Node w = d.kid('W'), x = d.kid('X'), i = d.kid('I');
             if (w == null || x == null) continue;   // instance-copy entries carry no position
             int[] xy = w.ints();
-            Device dev = new Device(d.atoms(), key(x), xy[0], xy[1], i == null ? "" : i.atoms(), null, d);
+            Device dev = new Device(d.atoms(), key(x), (short) xy[0], (short) xy[1], i == null ? "" : i.atoms(), null, d);
             Node name = dev.nameNode();
             devices.add(name == null ? dev : new Device(dev.id, dev.typeKey, dev.x, dev.y, dev.orientation, name.str(), d));
         }
@@ -232,8 +260,9 @@ public final class Cct {
         int[] v = s.ints();
         if (v.length != 4) return null;   // shortcut: only straight 2-point segments occur in known files
         Node g = s.kid('G');
-        return new Segment(v[0], v[1], v[2], v[3], g == null ? 0 : Node.hex(g.atoms()));
+        return new Segment((short) v[0], (short) v[1], (short) v[2], (short) v[3], g == null ? 0 : Node.hex(g.atoms()));
     }
+    // coordinates are 16 bit: generated files may write -25076 as 9E0C, LogicWorks reads both the same
 
     private static int[] ints(Node n) {
         return n == null ? new int[0] : n.ints();
