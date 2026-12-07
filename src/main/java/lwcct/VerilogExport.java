@@ -95,6 +95,7 @@ public final class VerilogExport {
         for (Cct.Device d : c.devices()) {
             Cct.Type t = cct.typeOf(d);
             String inst = "d" + d.id();
+            while (!taken.add(inst)) inst += "_";   // nets may be called d1, d2 too
             if (t == null) {
                 body.add("// " + inst + ": unknown type " + d.typeKey());
                 continue;
