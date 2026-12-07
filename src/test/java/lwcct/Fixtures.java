@@ -23,4 +23,12 @@ final class Fixtures {
             throw new UncheckedIOException(e);
         }
     }
+
+    static Cct load(String name) {
+        try {
+            return Cct.read(path(name));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
 }

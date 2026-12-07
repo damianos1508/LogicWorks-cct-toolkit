@@ -31,4 +31,12 @@ class RoundTripTest {
         assumeTrue(in.length > 0, "leere Datei");
         assertArrayEquals(in, Node.parse(in).toBytes(), file.toString());
     }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("files")
+    void modelReadsEveryCircuit(Path file) throws IOException {
+        assumeTrue(file.toString().toLowerCase().endsWith(".cct") && Files.size(file) > 0);
+        Cct c = Cct.read(file);
+        for (Cct.Type t : c.types().values()) c.circuitOf(t);
+    }
 }
