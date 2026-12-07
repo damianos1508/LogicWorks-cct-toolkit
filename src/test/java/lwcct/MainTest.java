@@ -1,0 +1,70 @@
+package lwcct;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+class MainTest {
+    final ByteArrayOutputStream out = new ByteArrayOutputStream(), err = new ByteArrayOutputStream();
+
+    int run(String... args) {
+        return Main.run(args, new PrintStream(out, true, StandardCharsets.UTF_8), new PrintStream(err, true, StandardCharsets.UTF_8));
+    }
+
+    String out() {
+        return out.toString(StandardCharsets.UTF_8);
+    }
+
+    static String ha() {
+        return Fixtures.path("Halbaddierer.cct").toString();
+    }
+
+    @Test
+    void usageOnBadArguments() {
+        assertEquals(2, run());
+        assertEquals(2, run("frobnicate", ha()));
+        assertTrue(err.toString().contains("verilog"));
+    }
+
+    @Test
+    void infoShowsModel() {
+        assertEquals(0, run("info", ha()));
+        String s = out();
+        assertTrue(s.contains("6 Bauteile, 4 Netze"), s);
+        assertTrue(s.contains("#3 [a] Port In"), s);
+        assertTrue(s.contains("N1 -: #1.INA #4[b].PIN1 #2.INB"), s);
+    }
+
+    @Test
+    void writeCopiesByteExactButNeverOverInput(@TempDir Path dir) throws Exception {
+        Path copy = dir.resolve("copy.cct");
+        assertEquals(0, run("write", ha(), copy.toString()));
+        assertArrayEquals(Files.readAllBytes(Path.of(ha())), Files.readAllBytes(copy));
+        assertEquals(1, run("write", copy.toString(), copy.toString()));
+    }
+
+    @Test
+    void exportsToFilesOrStdout(@TempDir Path dir) throws Exception {
+        Path svg = dir.resolve("x.svg"), v = dir.resolve("x.v");
+        assertEquals(0, run("svg", ha(), svg.toString()));
+        assertTrue(Files.readString(svg).startsWith("<svg"));
+        assertEquals(0, run("verilog", ha(), v.toString()));
+        assertTrue(Files.readString(v).contains("module Halbaddierer (a, b, sum, carry);"));
+        assertEquals(0, run("verilog", ha()));
+        assertTrue(out().contains("endmodule"));
+    }
+
+    @Test
+    void brokenFileGivesMessageNotStackTrace(@TempDir Path dir) throws Exception {
+        Path bad = dir.resolve("bad.cct");
+        Files.writeString(bad, "(F(E");
+        assertEquals(1, run("info", bad.toString()));
+        assertTrue(err.toString().contains("bad.cct"), err.toString());
+    }
+}
