@@ -13,6 +13,8 @@ und beschreibt es vollständig in **[docs/FORMAT.md](docs/FORMAT.md)**. Schritt-
 - **Objektmodell:** Typen mit Pins und Symbol, Bauteile mit Lage, Netze mit Leitungen und Anschlüssen, Busse, Unterschaltungen auf allen Ebenen.
 - **SVG:** Bauteile mit ihrem echten LogicWorks-Symbol (aus dem eingebetteten QuickDraw-PICT), richtig gedreht und gespiegelt, dazu Leitungen und Busse. Pro Unterschaltung ein eigenes Bild.
 - **Verilog:** strukturelle Netzliste, ein Modul je Unterschaltung, Verhaltensmodelle für die üblichen Bibliotheksteile (Flipflops, Register, Zähler, Schieberegister, Mux, Decoder, Tristate, Takt, Schalter, Wizard-PROM/-RAM). Die Modelle sind gegen die Testvektoren der Bibliothek geprüft und laufen in Icarus Verilog.
+- **Prüfen:** `check` findet Leitungen, die nicht am Pin enden, auf allen Ebenen. LogicWorks verbindet über den Anschluss-Eintrag, solche Fehler fallen deshalb weder beim Öffnen noch in der Simulation auf.
+- **Bauen, simulieren, testen (Perl, Ordner `perl/`):** Schaltungen nach Bauplan ändern, Unterschaltungen erzeugen, Zeitsimulation, Testtabellen mit Soll/Ist, kritischer Pfad und mehr. Beschreibung in **[perl/README.md](perl/README.md)**.
 
 ## Schnellstart
 
@@ -32,8 +34,7 @@ mvn package                # Tests + target/lwcct.jar
 mvn package -DskipTests    # nur das Jar
 ```
 
-Die Tests lesen zusätzlich alle `.cct`/`.clf` unter `C:\Schaltungen`, falls vorhanden
-(anderer Ordner: `mvn test -Dlwcct.corpus=PFAD`). Ist Icarus Verilog installiert (`winget install Icarus.Verilog`,
+Mit `mvn test -Dlwcct.corpus=PFAD` lesen die Tests zusätzlich alle `.cct`/`.clf` eines eigenen Ordners. Ist Icarus Verilog installiert (`winget install Icarus.Verilog`,
 Standardpfad `C:\iverilog\bin`, sonst `-Dlwcct.iverilog=PFAD`), wird jeder Verilog-Export damit übersetzt und ein
 Teil davon simuliert; ohne iverilog werden diese Tests übersprungen.
 
@@ -41,13 +42,14 @@ Teil davon simuliert; ohne iverilog werden diese Tests übersprungen.
 
 ```
 java -jar target/lwcct.jar info    Halbaddierer.cct            # Typen, Bauteile, Netze, Busse
+java -jar target/lwcct.jar check   Halbaddierer.cct            # Leitungsenden am Pin (alle Ebenen), Exit 1 bei Befund
 java -jar target/lwcct.jar write   Halbaddierer.cct kopie.cct  # über das Modell neu schreiben (bytegleich)
 java -jar target/lwcct.jar svg     Halbaddierer.cct bild.svg   # Übersichtsbild, dazu bild.TYP.svg je Unterschaltung
 java -jar target/lwcct.jar verilog Halbaddierer.cct ha.v       # strukturelle Verilog-Netzliste
 ```
 
 Ohne Ausgabedatei schreiben `svg` und `verilog` auf die Standardausgabe. `write` überschreibt nie die
-Eingabedatei. Exit-Code 0 = ok, 1 = Fehler (z. B. kaputte Datei), 2 = falscher Aufruf.
+Eingabedatei. Exit-Code 0 = ok, 1 = Fehler (z. B. kaputte Datei) oder Befund bei `check`, 2 = falscher Aufruf.
 
 ## Bibliothek
 
@@ -70,6 +72,7 @@ String v   = VerilogExport.toVerilog(c, "Volladdierer");
 |---|---|
 | `Node` | verlustfreier S-Ausdruck-Parser/-Schreiber (auch `.clf`) |
 | `Cct` | Objektmodell: `Type`, `Pin`, `Device`, `Net`, `Bus`, `Segment`, `Attach`, `Circuit` |
+| `Check` | Zeichnungsprüfungen, die LogicWorks nicht macht (Leitungsenden am Pin) |
 | `SvgExport` | Leitungen, Busse, Pin-Stummel wie gespeichert; Bauteile mit ihrem Symbol (`Pict`, `Cct.placement`) |
 | `VerilogExport` | Module für Unterschaltungen, Gatter als Verilog-Primitive, Ports, Konstanten |
 | `PartModels` | Verhaltensmodelle der Bibliotheksteile (intern, von `VerilogExport` genutzt) |
@@ -84,18 +87,20 @@ String v   = VerilogExport.toVerilog(c, "Volladdierer");
   Schalter setzt man im Testbench über `dut.dN.state = …`. Busse/Breakouts entfallen (nur Zeichnung).
 - **SVG**: Bauteile mit ihrem Bibliothekssymbol (PICT) in richtiger Lage; Bitmaps, Clip-Regionen und
   Grautöne der PICTs werden nicht nachgebildet (ein nicht lesbares Symbol wird ein Kasten).
-- **Bearbeiten**: kein typisiertes Editier-API (Bauteile setzen, verdrahten). Dafür gibt es die Perl-Werkzeuge
-  im circuits-Repo (`lw-build`); hier ändert man Knoten direkt.
+- **Bearbeiten**: kein typisiertes Editier-API (Bauteile setzen, verdrahten) in Java. Dafür gibt es die Perl-Werkzeuge
+  in `perl/` (`lw-build`, `lw-baustein`, ...); in Java ändert man Knoten direkt.
+- **Perl-Werkzeuge**: eigenes, älteres Modell (`perl/LWcct.pm`), Tests in `perl/t` (`perl perl/t/werkzeuge.t`).
 - `.clf`-Bibliotheken nur auf Syntaxebene.
 
 ## Projektaufbau
 
 ```
-src/main/java/lwcct/   Node, Cct, Pict, SvgExport, VerilogExport, PartModels, Main
+src/main/java/lwcct/   Node, Cct, Pict, Check, SvgExport, VerilogExport, PartModels, Main
 src/test/java/lwcct/   JUnit-Tests (Fixtures, Korpus, Symbole, Icarus)
 src/test/resources/    kleine Beispielschaltungen als Fixtures
 docs/FORMAT.md         Dateiformat (mit [geprüft]/[Test]/[Annahme] je Aussage)
 docs/HOWTO.md          Rezepte: ansehen, Bild, Simulation, Datei ändern, Tests
+perl/                  Perl-Werkzeuge: lw-build, lw-sim, lw-test, lw-baustein, ... (perl/README.md)
 ```
 
 Entwickelt testgetrieben. Jede Formatregel in `FORMAT.md` hat einen Test, der sie an echten Dateien prüft.

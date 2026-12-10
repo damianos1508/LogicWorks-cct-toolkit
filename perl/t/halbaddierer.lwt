@@ -1,0 +1,12 @@
+# Halbaddierer: alle 4 Faelle (Port-In-Namen als Eingaenge)
+schaltung ../../src/test/resources/Halbaddierer.cct
+schritt 20
+abtasten 15
+eingang a a
+eingang b b
+ausgang S #5.PIN1
+ausgang C #6.PIN1
+a=0 b=0 -> S=0 C=0
+a=1 b=0 -> S=1 C=0
+a=0 b=1 -> S=1 C=0
+a=1 b=1 -> S=0 C=1

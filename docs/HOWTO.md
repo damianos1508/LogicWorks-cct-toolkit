@@ -1,6 +1,6 @@
 # How-to
 
-Schritt-für-Schritt-Rezepte. Jedes Beispiel ist mit den Dateien aus dem circuits-Repo ausprobiert
+Schritt-für-Schritt-Rezepte. Jedes Beispiel ist mit den Beispieldateien in `src/test/resources` ausprobiert
 (`Halbaddierer.cct`, `DFF3BitZaehler.cct`); die Ausgaben unten sind echte Ausgaben.
 
 - [1. Installieren und bauen](#1-installieren-und-bauen)
@@ -194,8 +194,12 @@ Weitere Einstiegspunkte:
 | Rohknoten (alles, wofür es kein Feld gibt) | `device.node()`, `type.node()`; Aufbau in [FORMAT.md](FORMAT.md) |
 | SVG / Verilog im Programm | `SvgExport.toSvg(c, c.top())`, `VerilogExport.toVerilog(c, "Name")` |
 
-Es gibt **kein** Editier-API zum Setzen oder Verdrahten von Bauteilen. Für so etwas zuerst in LogicWorks
-zeichnen, oder die Perl-Werkzeuge des circuits-Repos (`lw-build`) nehmen.
+Es gibt **kein** Java-Editier-API zum Setzen oder Verdrahten von Bauteilen. Dafür die Perl-Werkzeuge in `perl/`
+nehmen (`lw-build`, Beschreibung in [perl/README.md](../perl/README.md)), danach mit `check` prüfen:
+
+```
+java -jar target/lwcct.jar check neu.cct     # Leitungen, die nicht am Pin enden (alle Ebenen)
+```
 
 ## 6. Die Tests laufen lassen
 
@@ -206,7 +210,7 @@ mvn test
 Die Tests laufen auf drei Ebenen:
 
 - **Fixtures:** Eingebaute Beispieldateien laufen immer.
-- **Korpus:** Liegt unter `C:\Schaltungen` ein Ordner mit `.cct`/`.clf`, wird jede Datei gelesen, bytegleich zurückgeschrieben, exportiert und auf Lage der Leitungsenden geprüft. Anderer Ordner: `mvn test -Dlwcct.corpus=D:\meine\schaltungen`.
+- **Korpus:** Mit `mvn test -Dlwcct.corpus=D:\meine\schaltungen` wird jede `.cct`/`.clf` dieses Ordners gelesen, bytegleich zurückgeschrieben, exportiert und auf Lage der Leitungsenden geprüft.
 - **Icarus:** Ist Icarus installiert, wird jeder Verilog-Export übersetzt und ein Teil simuliert. Anderer Pfad: `-Dlwcct.iverilog=D:\iverilog\bin`.
 
 Fehlt Korpus oder Icarus, werden diese Tests übersprungen, nicht rot.

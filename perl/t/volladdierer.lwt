@@ -1,0 +1,17 @@
+# Volladdierer aus zwei Halbaddierer-Bausteinen: alle 8 Faelle, simuliert durch die Unterschaltungen
+schaltung ../../src/test/resources/Volladdierer.cct
+schritt 40
+abtasten 35
+eingang a a
+eingang b b
+eingang c c
+ausgang S #6.PIN1
+ausgang C #5.PIN1
+a=0 b=0 c=0 -> S=0 C=0
+a=1 b=0 c=0 -> S=1 C=0
+a=0 b=1 c=0 -> S=1 C=0
+a=1 b=1 c=0 -> S=0 C=1
+a=0 b=0 c=1 -> S=1 C=0
+a=1 b=0 c=1 -> S=0 C=1
+a=0 b=1 c=1 -> S=0 C=1
+a=1 b=1 c=1 -> S=1 C=1

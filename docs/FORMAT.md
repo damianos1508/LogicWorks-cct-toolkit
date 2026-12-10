@@ -7,7 +7,7 @@ beobachten, gespeicherte Dateien vergleichen), nicht aus einer Herstellerdoku. J
 - **[Test]** – durch einen Test in diesem Repo abgesichert (Klasse in Klammern),
 - **[Annahme]** – plausibel, aber nicht bewiesen.
 
-Korpus = alle 138 `.cct`/`.clf`-Dateien in `C:\Schaltungen` (Stand 07.12.2026). Zahlen sind hexadezimal,
+Korpus = 138 `.cct`/`.clf`-Dateien des Autors, mit LogicWorks 4 erstellt (Stand 07.12.2026). Zahlen sind hexadezimal,
 wenn nicht anders gesagt.
 
 ## 1. Syntax
@@ -191,7 +191,7 @@ Bauteil 3, Typ `3E 1` (Port In), Name „a" mit Beschriftung bei (−658, −2B5
   auf das 70er-Raster aufgerundet) so verschoben, dass ihre linke obere Ecke auf `W` liegt. Beispiel Port Out
   (Bild 224×154 → Box 280×210) mit `IA` bei W (2660, −1330): Pin (210, 70) → (2660+280−210, −1330+70).
   Geprüft an jedem Stummel des Korpus (`SymbolTest`, Codes 0 1 2 8 9 A B) **[Test]**; `Cct.placement` liefert
-  die Matrix. Ausnahme: lw-build spiegelt Teile mit nur einem Pin um 210 falsch (`eigene_innen.cct`).
+  die Matrix. Ältere Fassungen von lw-build spiegelten Teile mit nur einem Pin um 210 falsch; solche Dateien findet `check`.
 - **Name**: Attribut mit `G151106` (sichtbar) bzw. `G141106` (versteckt).
 - **Instanzkopie** `E(G20000)` in Instanzen von Unterschaltungen: LogicWorks simuliert eine Instanz nur, wenn sie
   diese Kopie hat. Dateien, die LogicWorks neu gespeichert hat, haben die Innenschaltung manchmal **nur** hier.

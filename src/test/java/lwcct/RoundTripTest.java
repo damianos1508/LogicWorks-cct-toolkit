@@ -13,13 +13,13 @@ import org.junit.jupiter.params.provider.MethodSource;
 /** Parse + write must give back every byte, for the fixtures and (if present) a whole circuit folder. */
 class RoundTripTest {
 
-    /** Optional corpus: -Dlwcct.corpus=C:/Schaltungen (default) */
-    static final Path CORPUS = Path.of(System.getProperty("lwcct.corpus", "C:/Schaltungen"));
+    /** Optional: a whole folder of your own circuits, -Dlwcct.corpus=PATH */
+    static final String CORPUS = System.getProperty("lwcct.corpus");
 
     static Stream<Path> files() throws IOException {
         Stream<Path> fixtures = Fixtures.all();
-        if (!Files.isDirectory(CORPUS)) return fixtures;
-        Stream<Path> corpus = Files.walk(CORPUS)
+        if (CORPUS == null) return fixtures;
+        Stream<Path> corpus = Files.walk(Path.of(CORPUS))
                 .filter(p -> p.toString().matches("(?i).*\\.(cct|clf)$"));
         return Stream.concat(fixtures, corpus);
     }
