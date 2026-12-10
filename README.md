@@ -89,7 +89,7 @@ String v   = VerilogExport.toVerilog(c, "Volladdierer");
   Grautöne der PICTs werden nicht nachgebildet (ein nicht lesbares Symbol wird ein Kasten).
 - **Bearbeiten**: kein typisiertes Editier-API (Bauteile setzen, verdrahten) in Java. Dafür gibt es die Perl-Werkzeuge
   in `perl/` (`lw-build`, `lw-baustein`, ...); in Java ändert man Knoten direkt.
-- **Perl-Werkzeuge**: eigenes, älteres Modell (`perl/LWcct.pm`), Tests in `perl/t` (`perl perl/t/werkzeuge.t`).
+- **Perl-Werkzeuge**: eigener Parser (`perl/LWcct.pm`). `ParserAgreementTest` verlangt, dass er aus jeder Datei dieselbe Netzliste liest wie die Java-Bibliothek (Bauteile, Netze, Pegel, auf allen Ebenen). Tests der Werkzeuge in `perl/t`, sie laufen in `mvn test` mit.
 - `.clf`-Bibliotheken nur auf Syntaxebene.
 
 ## Projektaufbau
@@ -104,3 +104,9 @@ perl/                  Perl-Werkzeuge: lw-build, lw-sim, lw-test, lw-baustein, .
 ```
 
 Entwickelt testgetrieben. Jede Formatregel in `FORMAT.md` hat einen Test, der sie an echten Dateien prüft.
+
+## Lizenz
+
+Nicht-kommerzielle Nutzung (Studium, Lehre, Forschung) ist frei. In größeren Arbeiten wie Abschlussarbeiten,
+Veröffentlichungen oder Lehrmaterial muss das Repo genannt werden. Kommerzielle Nutzung nur mit schriftlicher
+Erlaubnis. Der verbindliche Text steht in [LICENSE](LICENSE).

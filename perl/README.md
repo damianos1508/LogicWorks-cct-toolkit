@@ -42,8 +42,13 @@ Jedes Skript beschreibt im Kopf alle Optionen. Das Dateiformat steht in [../docs
 perl perl/t/werkzeuge.t
 ```
 
-Die Tests prüfen `lw-info`, `lw-check`, `lw-test`, `lw-build` (Umbau mit Leitungen, danach Test der neuen Schaltung)
-und `lw-prom` mit den Beispieldateien des Repos. LogicWorks wird dafür nicht gebraucht.
+`mvn test` startet sie mit, wenn `perl` im Pfad liegt.
+
+- Geprüft wird jedes Perl-Werkzeug mit den Beispieldateien des Repos. Wo ein Werkzeug eine Schaltung ändert,
+  muss die geänderte Schaltung danach ihren Test bestehen (`perl/t/*.lwt`).
+- Fehlerfälle sind dabei: offener Port, falsche Verdrahtung, Verbindung nur per Namen.
+- Die PowerShell-Skripte brauchen LogicWorks. Von ihnen wird nur die Syntax geprüft.
+- LogicWorks selbst wird für die Tests nicht gebraucht.
 
 ## Umgebungsvariablen
 
@@ -135,7 +140,7 @@ meldet er als „nicht simuliert“.
 ```bash
 perl perl/lw-test.pl perl/t/volladdierer.lwt                          # ein Test
 perl perl/lw-test.pl perl/t/*.lwt --quiet                             # mehrere, nur Fehler und Ergebnis
-perl perl/lw-test.pl perl/t/halbaddierer.lwt --schaltung andere.cct   # gleicher Test, andere Schaltung
+perl perl/lw-test.pl perl/t/halbaddierer.lwt --circuit andere.cct   # gleicher Test, andere Schaltung
 perl perl/lw-test.pl perl/t/halbaddierer.lwt --html tabelle.html      # Tabelle als HTML
 ```
 
@@ -174,7 +179,7 @@ Exit-Code 0 = alles richtig, 1 = Fehler in der Schaltung, 2 = Fehler in der Test
 
 ```bash
 perl perl/lw-pfad.pl src/test/resources/Volladdierer.cct            # Laufzeit in ns
-perl perl/lw-pfad.pl src/test/resources/Volladdierer.cct --stufen   # Anzahl Bauteile hintereinander
+perl perl/lw-pfad.pl src/test/resources/Volladdierer.cct --stages   # Anzahl Bauteile hintereinander
 ```
 
 - Quellen sind Port In, Schalter und Flipflop-Ausgänge. Ziele sind Port Out, Anzeigen und Flipflop-Eingänge.
@@ -184,21 +189,21 @@ perl perl/lw-pfad.pl src/test/resources/Volladdierer.cct --stufen   # Anzahl Bau
   - Mux-8 12 (Daten) / 18 (Auswahl), Mux-4/2 7,5 / 15
   - Tri-State-Treiber 6 / 10 (Freigabe), Wizard-PROM 35
   - Flipflop Takt→Q 9, Setup 3
-- `--stufen`: jedes Bauteil zählt 1, ohne ns-Annahmen.
+- `--stages`: jedes Bauteil zählt 1, ohne ns-Annahmen.
 - `--ge`: Stufen in Zellen der Gatteräquivalent-Tabelle (siehe `lw-ge`). Breitere Gatter zählen als Baum.
-- `--kurz`: kürzester Weg von Flipflop zu Flipflop, für die Hold-Prüfung.
-- `--bis NETZ,..`: nur diese Ziele. `--alle`: alle Ziele ausgeben.
+- `--shortest`: kürzester Weg von Flipflop zu Flipflop, für die Hold-Prüfung.
+- `--to NETZ,..`: nur diese Ziele. `--all`: alle Ziele ausgeben.
 
 ## lw-ge: Fläche in Gatteräquivalenten
 
 ```bash
-perl perl/lw-ge.pl src/test/resources/Volladdierer.cct [--nur NAME] [--bausteine]
+perl perl/lw-ge.pl src/test/resources/Volladdierer.cct [--only NAME] [--blocks]
 ```
 
 - Zählt alle Bauteile mit dem Inneren der Bausteine. Die GE-Werte je Gatter stehen im Kopf des Skripts.
 - Breitere Gatter werden als Baum aus Tabellen-Gattern gerechnet, XOR-n als (n-1) XOR2.
 - PROM und 74181 werden gezählt, aber ohne Wert gemeldet.
-- `--nur NAME`: nur ein Bauteil der obersten Ebene, zum Beispiel ohne die Testumgebung drumherum.
+- `--only NAME`: nur ein Bauteil der obersten Ebene, zum Beispiel ohne die Testumgebung drumherum.
 
 ## lw-build: Schaltung nach Bauplan ändern
 
@@ -219,6 +224,7 @@ connect na #3.PIN1 X2.INA
 connect nb #4.PIN1 X2.INB
 connect ns X2.OUT #5.PIN1
 wire alle
+wire anbinden alle
 ```
 
 | Befehl | Wirkung |
@@ -240,6 +246,7 @@ wire alle
 | `busjoin BUS1 BUS2 Y` | Buslinien unten bei y = Y verbinden |
 | `wire alle`, `wire NETZ...` | Netze als echte Leitungen zeichnen |
 | `wire zuerst NETZ...` | diese Netze vor allen anderen legen, in dieser Reihenfolge |
+| `wire anbinden NETZ...`, `wire anbinden alle` | Pins, die per `connect` zu einem schon gezeichneten Netz kamen, mit einer Leitung an diese Zeichnung anschließen |
 
 Koordinaten sind LogicWorks-Einheiten, dezimal oder `0x..`. Das Raster ist 70.
 
@@ -280,7 +287,7 @@ Koordinaten sind LogicWorks-Einheiten, dezimal oder `0x..`. Das Raster ist 70.
 
 ```bash
 perl perl/lw-teil.pl EIN.cct TYPNAME PLAN.txt AUS.cct
-perl perl/lw-teil.pl EIN.cct TYPNAME "busbau:--spalten 3" AUS.cct     # lw-busbau auf die Innenschaltung
+perl perl/lw-teil.pl EIN.cct TYPNAME "busbau:--columns 3" AUS.cct     # lw-busbau auf die Innenschaltung
 ```
 
 Die Ports der Unterschaltung dürfen sich dabei nicht ändern, das Symbol bleibt gleich.
@@ -289,7 +296,7 @@ Die Instanzkopien des Bausteins werden entfernt. LogicWorks legt sie beim nächs
 ## lw-baustein: Unterschaltung aus einer Schaltung machen
 
 ```bash
-perl perl/lw-baustein.pl ZIEL.cct src/test/resources/Halbaddierer.cct HA AUS.cct [--links "a b"] [--rechts "sum carry"]
+perl perl/lw-baustein.pl ZIEL.cct src/test/resources/Halbaddierer.cct HA AUS.cct [--left "a b"] [--right "sum carry"]
 ```
 
 - Die Blockschaltung braucht **Port In** und **Port Out**, bei Bedarf **Port Bidir** (`--bidir "..."`).
@@ -313,42 +320,45 @@ perl perl/lw-einsetzen.pl HUELLE.cct TYPNAME INNEN.cct AUS.cct
 ## lw-busbau: mit einem Bus neu zeichnen
 
 ```bash
-perl perl/lw-busbau.pl EIN.cct AUS.cct [--spalten N] [--reihe A,B/C,D] [--ausgaenge2 1] [--portabstand 490]
+perl perl/lw-busbau.pl EIN.cct AUS.cct [--columns N] [--order A,B/C,D] [--output-line 1] [--port-spacing 490]
 ```
 
 - Die Bausteine stehen in N Spalten, dazwischen senkrechte Buslinien. Unten werden die Linien zu einem Bus verbunden.
 - Jeder Pin bekommt einen Breakout auf seiner Höhe.
 - Port In links außen, Port Out und Anzeigen rechts außen.
-- `--reihe` legt die Reihenfolge fest, `/` trennt Spalten.
+- `--order` legt die Reihenfolge fest, `/` trennt Spalten.
 - Die Netzliste bleibt gleich. Unbenannte Bauteile bekommen Namen.
 
 ## lw-prom: PROM mit Inhalt einfügen
 
 ```bash
-perl perl/lw-prom.pl ZIEL.cct src/test/resources/MULT_PROM.hex MULT AUS.cct --neu --aus "P0 P1 P2 P3"
-perl perl/lw-prom.pl ZIEL.cct daten.hex NAME AUS.cct --ersetzen
-perl perl/lw-prom.pl ZIEL.cct daten.hex NAME AUS.cct --vorlage WIZARD.cct --vorlagentyp TYP
+perl perl/lw-prom.pl ZIEL.cct src/test/resources/MULT_PROM.hex MULT AUS.cct --new --outputs "P0 P1 P2 P3"
+perl perl/lw-prom.pl ZIEL.cct daten.hex NAME AUS.cct --replace
+perl perl/lw-prom.pl ZIEL.cct daten.hex NAME AUS.cct --template WIZARD.cct --template-type TYP
 ```
 
 - raw-hex: ein Wort je Adresse ab 0, wie beim Wizard. Die Zahl der Worte muss eine Zweierpotenz sein.
-- `--neu` erzeugt den Typ selbst:
-  - Ausgänge `--aus`, erster Name = Bit 0,
-  - Adresseingänge `--ein` (Standard In0..),
-  - Reihenfolge am Symbol mit `--oben`.
-- `--ersetzen` brennt nur den Inhalt eines vorhandenen PROM-Typs neu.
-- `--vorlage` übernimmt Symbol und Pins eines mit dem Wizard erzeugten PROM gleicher Breite. NAME muss dann so lang
+- `--new` erzeugt den Typ selbst:
+  - Ausgänge `--outputs`, erster Name = Bit 0,
+  - Adresseingänge `--inputs` (Standard In0..),
+  - Reihenfolge am Symbol mit `--order`.
+- `--replace` brennt nur den Inhalt eines vorhandenen PROM-Typs neu.
+- `--template` übernimmt Symbol und Pins eines mit dem Wizard erzeugten PROM gleicher Breite. NAME muss dann so lang
   sein wie der Vorlagenname.
 - Danach mit lw-build setzen: `gate MC NAME In0=.. Out0=..`.
 
 ## lw-clf: Bibliotheken lesen und schreiben
 
 ```bash
-perl perl/lw-clf.pl liste LIB.clf
-perl perl/lw-clf.pl aus   LIB.clf NAME DATEI                 # Unterschaltung als .cct, PROM/RAM als Rohdaten
-perl perl/lw-clf.pl setze LIB.clf NAME --datei X_innen.cct   # Unterschaltung aus einer Schaltung mit Ports
-perl perl/lw-clf.pl setze LIB.clf A,B,C --aus H.cct          # Einträge aus Typen einer Schaltung
-perl perl/lw-clf.pl kopie LIB.clf --ziel NEU.clf             # unverändert neu schreiben
+perl perl/lw-clf.pl list  LIB.clf
+perl perl/lw-clf.pl extract LIB.clf NAME DATEI                 # Unterschaltung als .cct, PROM/RAM als Rohdaten
+perl perl/lw-clf.pl set   LIB.clf NAME --circuit X_innen.cct   # Unterschaltung aus einer Schaltung mit Ports
+perl perl/lw-clf.pl set   LIB.clf A,B,C --from H.cct          # Einträge aus Typen einer Schaltung
+perl perl/lw-clf.pl copy  LIB.clf --target NEU.clf             # unverändert neu schreiben
 ```
+
+- Ohne `--target` wird LIB.clf selbst geändert. Die neue Fassung wird erst vollständig geschrieben und gegengelesen,
+  dann ersetzt sie die alte. Die vorige Fassung bleibt als `LIB.clf.bak`.
 
 - Schreibt nicht, solange LogicWorks läuft, weil LogicWorks Bibliotheken offen hält.
 - Alte Fassungen eines Eintrags ohne Verzeichniseintrag fallen beim Schreiben weg.
@@ -367,18 +377,18 @@ perl perl/lw-pegel.pl EIN.cct AUS.cct --time 120 --set "START=1@0"
 ## lw-delay: Verzögerung eintragen
 
 ```bash
-perl perl/lw-delay.pl EIN.cct AUS.cct --typ NAME[,NAME..] [--regel ge|N]
+perl perl/lw-delay.pl EIN.cct AUS.cct --type NAME[,NAME..] [--rule ge|N]
 ```
 
 - Setzt das Attribut `Delay.Dev` für die Gatter in den genannten Bausteinen. `top` steht für die oberste Ebene.
-- `--regel ge`: Stufen wie `lw-pfad --ge`.
-- `--regel N`: N für alle Gatter.
+- `--rule ge`: Stufen wie `lw-pfad --ge`.
+- `--rule N`: N für alle Gatter.
 - LogicWorks und lw-sim lesen das Attribut.
 
 ## lw-blatt: Zeichenblatt anpassen
 
 ```bash
-perl perl/lw-blatt.pl EIN.cct AUS.cct [--rand 700]
+perl perl/lw-blatt.pl EIN.cct AUS.cct [--margin 700]
 ```
 
 - Setzt das Seitenraster (A4 hoch) so, dass die ganze oberste Ebene auf dem Blatt liegt.
@@ -387,7 +397,7 @@ perl perl/lw-blatt.pl EIN.cct AUS.cct [--rand 700]
 ## lw-svg: Übersichtsbild
 
 ```bash
-perl perl/lw-svg.pl src/test/resources/Volladdierer.cct bild.svg [--png bild.png] [--breite 2400] [--bereich x0,y0,x1,y1]
+perl perl/lw-svg.pl src/test/resources/Volladdierer.cct bild.svg [--png bild.png] [--width 2400] [--area x0,y0,x1,y1]
 ```
 
 - Zeichnet die oberste Ebene: Bauteile als Kästen mit Namen, Pins, Leitungen, Busse.
@@ -398,7 +408,7 @@ perl perl/lw-svg.pl src/test/resources/Volladdierer.cct bild.svg [--png bild.png
 ## In LogicWorks öffnen (Windows, PowerShell)
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File perl\lw-shot.ps1 -File X.cct -Png bild.png [-Fenster] [-Menue "Simulation>Clear Unknowns"] [-Keep]
+powershell -ExecutionPolicy Bypass -File perl\lw-shot.ps1 -File X.cct -Png bild.png [-Window] [-Menu "Simulation>Clear Unknowns"] [-Keep]
 powershell -ExecutionPolicy Bypass -File perl\lw-open-check.ps1 -File X.cct
 powershell -ExecutionPolicy Bypass -File perl\lw-click.ps1 -Real -File X.cct -Out bilder -Steps "reset:290,41 348,125;s1:1413,448"
 ```
@@ -407,8 +417,8 @@ powershell -ExecutionPolicy Bypass -File perl\lw-click.ps1 -Real -File X.cct -Ou
   - öffnet die Datei in einem neuen LogicWorks-Fenster und speichert ein Bildschirmfoto,
   - schließt das Fenster danach und beantwortet „Speichern?“ mit *Nein*, die Datei bleibt also unverändert,
   - lässt andere LogicWorks-Fenster unberührt,
-  - `-Fenster` nimmt nur das eigene Fenster auf, auch wenn es verdeckt ist,
-  - `-Menue` führt Menübefehle aus.
+  - `-Window` nimmt nur das eigene Fenster auf, auch wenn es verdeckt ist,
+  - `-Menu` führt Menübefehle aus.
 - **`lw-open-check`:** meldet `OK` oder den Text eines Fehlerdialogs.
 - **`lw-click`:**
   - führt Schritte aus: Klicks an Bildschirmpunkten, warten, dann ein Foto `<name>.png`,

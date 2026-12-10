@@ -1,31 +1,31 @@
 #!/usr/bin/perl
 # lw-prom: PROM-Typ (wie vom PLA/PROM-Wizard) mit Inhalt aus einer raw-hex-Datei in eine Schaltung einfuegen.
-#   perl lw-prom.pl <ziel.cct> <daten.hex> <NAME> <aus.cct> [--vorlage DATEI.cct --vorlagentyp TYP]
+#   perl lw-prom.pl <ziel.cct> <daten.hex> <NAME> <aus.cct> [--template DATEI.cct --template-type TYP]
 # Vorlage: ein vom Wizard erzeugter PROM mit gleicher Adress- und Wortbreite (eine eigene
-# Datei, in der ein mit dem Wizard erzeugter PROM steckt; ohne Vorlage geht --neu). Uebernommen werden Symbol, Pins und
+# Datei, in der ein mit dem Wizard erzeugter PROM steckt; ohne Vorlage geht --new). Uebernommen werden Symbol, Pins und
 # Datenkopf; ersetzt werden Name (im Typ und im Symboltitel, gleiche Laenge wie der Vorlagenname noetig), Gruppen-
 # nummer und der Datenblock: 8 Byte Kopf, dann je Ausgang j Wertmaske und Unbekannt-Maske (je 2^n Bit, Bit a =
 # Adresse a, little endian) - so liest es auch lw-sim. Danach mit lw-build setzen:  gate MC NAME In0=.. Out0=..
 # raw-hex: ein Wort je Adresse ab 0, Hexziffern, beliebige Trennzeichen (wie beim Wizard).
 use strict; use warnings; use FindBin; use lib $FindBin::Bin; use LWcct; use LWlib;
 my @a; my %o;
-for (my $i = 0; $i < @ARGV; $i++) { if ($ARGV[$i] =~ /^--(vorlage|vorlagentyp|aus|ein|oben)$/) { $o{$1} = $ARGV[++$i] } else { push @a, $ARGV[$i] } }
-my ($zf, $hex, $NAME, $out) = @a; die "Aufruf: perl lw-prom.pl <ziel.cct> <daten.hex> <NAME> <aus.cct> [--ersetzen | --neu --aus \"..\"]\n" unless $out;
+for (my $i = 0; $i < @ARGV; $i++) { if ($ARGV[$i] =~ /^--(template|template-type|outputs|inputs|order)$/) { $o{$1} = $ARGV[++$i] } else { push @a, $ARGV[$i] } }
+my ($zf, $hex, $NAME, $out) = @a; die "Aufruf: perl lw-prom.pl <ziel.cct> <daten.hex> <NAME> <aus.cct> [--replace | --new --outputs \"..\"]\n" unless $out;
 my $H = \&LWcct::hxs;
-# --neu: PROM-Typ ohne Vorlage erzeugen - Wortbreite = Zahl der Ausgaenge, eigene Pin-Namen, Symbol wie lw-baustein.
-#   perl lw-prom.pl <ziel.cct> <daten.hex> <NAME> <aus.cct> --neu --aus "B0 B1 .." [--ein "In0 In1 .."] [--oben "Bk .."]
-#   --aus  Ausgangsnamen in Bitreihenfolge (erster = Bit 0 des Worts = erste Datenspalte)
-#   --ein  Adresseingaenge (erster = Adressbit 0), Standard In0..In(n-1) mit 2^n = Zahl der Woerter
-#   --oben Reihenfolge der Ausgaenge am Symbol von oben nach unten (Standard: hoechstes Bit oben)
+# --new: PROM-Typ ohne Vorlage erzeugen - Wortbreite = Zahl der Ausgaenge, eigene Pin-Namen, Symbol wie lw-baustein.
+#   perl lw-prom.pl <ziel.cct> <daten.hex> <NAME> <aus.cct> --new --outputs "B0 B1 .." [--inputs "In0 In1 .."] [--order "Bk .."]
+#   --outputs  Ausgangsnamen in Bitreihenfolge (erster = Bit 0 des Worts = erste Datenspalte)
+#   --inputs  Adresseingaenge (erster = Adressbit 0), Standard In0..In(n-1) mit 2^n = Zahl der Woerter
+#   --order Reihenfolge der Ausgaenge am Symbol von oben nach unten (Standard: hoechstes Bit oben)
 # Aufbau wie vom Wizard: (8(l..)(m0)(j NAME)(U25 k)(c(r PICT))(\x9B bbox)(Attribute)(e(r Daten))(9 Pins..)).
 # Datenblock: 8 Byte Kopf 00 01 80 00 00 00 + Laenge der Masken (2 Byte, = Ausgaenge x 2 x 2^n/8; so bei 8 und 24 Bit
 # in vom Wizard erzeugten PROMs), dann je Ausgang Wertmaske und Unbekannt-Maske.
-if (grep { $_ eq '--neu' } @ARGV) {
-  my @outn = split ' ', ($o{aus} // die "--neu braucht --aus \"Namen..\"\n");
+if (grep { $_ eq '--new' } @ARGV) {
+  my @outn = split ' ', ($o{outputs} // die "--new braucht --outputs \"Namen..\"\n");
   open my $h, '<', $hex or die "$hex: $!\n"; my @w = map { hex } (do { local $/; <$h> } =~ /([0-9A-Fa-f]+)/g); close $h;
   my $n = 0; $n++ while (1 << $n) < @w; die "$hex: " . scalar(@w) . " Worte, keine Zweierpotenz\n" unless (1 << $n) == @w;
-  my @inn = $o{ein} ? split(' ', $o{ein}) : map { "In$_" } 0 .. $n - 1; die "--ein: $n Namen noetig\n" unless @inn == $n;
-  my @disp = $o{oben} ? split(' ', $o{oben}) : reverse @outn; die "--oben: nicht dieselben Namen wie --aus\n" unless join(' ', sort @disp) eq join(' ', sort @outn);
+  my @inn = $o{inputs} ? split(' ', $o{inputs}) : map { "In$_" } 0 .. $n - 1; die "--inputs: $n Namen noetig\n" unless @inn == $n;
+  my @disp = $o{order} ? split(' ', $o{order}) : reverse @outn; die "--order: nicht dieselben Namen wie --outputs\n" unless join(' ', sort @disp) eq join(' ', sort @outn);
   my $W = 1 << $n; my $S = $W / 8; $S = 1 if $S < 1; my $m = @outn;
   die "Wort zu breit fuer $m Ausgaenge\n" if grep { $_ >> $m } @w;
   my $blob = "\x00\x01\x80\x00\x00\x00" . pack('n', $m * 2 * $S);
@@ -57,9 +57,9 @@ if (grep { $_ eq '--neu' } @ARGV) {
   open my $f, '>:raw', $out or die "$out: $!\n"; print $f $r; close $f; LWcct::load($out);
   printf "geschrieben: %s  (PROM %s [%s] neu: %d Adressleitungen, %d Bit je Wort, %d Worte aus %s)\n  Bit 0..%d: %s\n", $out, $NAME, $key, $n, $m, $W, $hex, $m - 1, join(' ', @outn);
   exit 0 }
-# --ersetzen: in <ziel.cct> gibt es den PROM-Typ NAME schon; nur sein Inhalt wird durch <daten.hex> ersetzt
+# --replace: in <ziel.cct> gibt es den PROM-Typ NAME schon; nur sein Inhalt wird durch <daten.hex> ersetzt
 # (so wird spaeter ein neuer Mikrocode "gebrannt", ohne an der Schaltung etwas zu aendern).
-if (grep { $_ eq '--ersetzen' } @ARGV) {
+if (grep { $_ eq '--replace' } @ARGV) {
   my $T = LWcct::load($zf); my ($t) = grep { $_->{name} eq $NAME } values %{ $T->{types} } or die "PROM-Typ $NAME nicht in $zf\n";
   my @o = grep { $_->{out} } @{ $t->{pins} }; my $n = grep { !$_->{out} } @{ $t->{pins} }; my $W = 1 << $n; my $S = $W / 8; $S = 1 if $S < 1;   # Ausgaenge = Pins mit Ausgangsart (Namen beliebig)
   open my $h, '<', $hex or die "$hex: $!\n"; my @w = map { hex } (do { local $/; <$h> } =~ /([0-9A-Fa-f]+)/g); close $h; die "$hex: " . scalar(@w) . " Worte, erwartet $W\n" unless @w == $W;
@@ -68,9 +68,9 @@ if (grep { $_ eq '--ersetzen' } @ARGV) {
   die "Datenblock passt nicht\n" unless length $nb == $el; my $r = $T->{raw}; substr($r, $ep, $el) = $nb;
   open my $f, '>:raw', $out or die "$out: $!\n"; print $f $r; close $f; LWcct::load($out);
   printf "geschrieben: %s  (PROM %s neu gebrannt aus %s)\n", $out, $NAME, $hex; exit 0 }
-die "Ohne --neu oder --ersetzen: --vorlage DATEI.cct --vorlagentyp TYP angeben (ein Wizard-PROM mit gleicher Breite)\n" unless $o{vorlage} && $o{vorlagentyp};
-my $V = LWcct::load($o{vorlage}); my ($t) = grep { $_->{name} eq $o{vorlagentyp} } values %{ $V->{types} } or die "Vorlagentyp $o{vorlagentyp} fehlt\n";
-die "Name muss so lang sein wie '$o{vorlagentyp}' (" . length($o{vorlagentyp}) . " Zeichen), damit der Symboltitel passt\n" unless length $NAME == length $o{vorlagentyp};
+die "Ohne --new oder --replace: --template DATEI.cct --template-type TYP angeben (ein Wizard-PROM mit gleicher Breite)\n" unless $o{template} && $o{'template-type'};
+my $V = LWcct::load($o{template}); my ($t) = grep { $_->{name} eq $o{'template-type'} } values %{ $V->{types} } or die "Vorlagentyp $o{'template-type'} fehlt\n";
+die "Name muss so lang sein wie '$o{'template-type'}' (" . length($o{'template-type'}) . " Zeichen), damit der Symboltitel passt\n" unless length $NAME == length $o{'template-type'};
 my @in = grep { $_->{name} =~ /^In\d+$/ } @{ $t->{pins} }; my @outp = grep { $_->{name} =~ /^Out\d+$/ } @{ $t->{pins} };
 my $n = @in; my $W = 1 << $n; my $S = $W / 8; $S = 1 if $S < 1;
 open my $h, '<', $hex or die "$hex: $!\n"; my @w = map { hex } (do { local $/; <$h> } =~ /([0-9A-Fa-f]+)/g); close $h;
@@ -84,9 +84,9 @@ for my $j (0 .. $#outp) { my ($v, $u) = ('', ''); vec($v, $_, 1) = ($w[$_] >> $j
 substr($raw, $ep - $base, $el) = $nb;
 # Symboltitel im PICT
 my $c = LWcct::kid(LWcct::kid($t->{node}, 'c'), 'r'); my ($cp, $cl) = @{ $c->{blob} }; my $pict = substr($V->{raw}, $cp, $cl);
-my $i = rindex($pict, $o{vorlagentyp}); die "Titel im Symbol nicht gefunden\n" if $i < 0; substr($pict, $i, length $NAME) = $NAME; substr($raw, $cp - $base, $cl) = $pict;
+my $i = rindex($pict, $o{'template-type'}); die "Titel im Symbol nicht gefunden\n" if $i < 0; substr($pict, $i, length $NAME) = $NAME; substr($raw, $cp - $base, $cl) = $pict;
 # Name, Bibliotheksangaben, Kennung, Schluessel
-$raw =~ s/\(j[0-9A-F]+ "\Q$o{vorlagentyp}\E\)/LWcct::str_tag('j', $NAME)/e or die "Name im Typ nicht gefunden\n";
+$raw =~ s/\(j[0-9A-F]+ "\Q$o{'template-type'}\E\)/LWcct::str_tag('j', $NAME)/e or die "Name im Typ nicht gefunden\n";
 $raw =~ s/\(\x83\(\x85\(g[0-9A-F]+ "Lib(?:OS|Date|Path|Name|Type)\)\)\(G[0-9A-F]+\)\(g[0-9A-F]+ "[^)]*\)\)//g;
 $raw =~ s/\(l[0-9A-F]+\)/sprintf('(l%X)', 0x3B000000 + (time % 0xFFFFFF))/e;
 my $T = LWcct::load($zf); die "Typ $NAME gibt es in $zf schon\n" if grep { $_->{name} eq $NAME } values %{ $T->{types} };

@@ -1,7 +1,7 @@
 #!/usr/bin/perl
 # lw-ge: Flaeche einer Schaltung in Gatteraequivalenten (GE) nach der Kurs-Tabelle GateEquivalents-c_v.xlsx.
-#   perl lw-ge.pl <datei.cct> [--nur NAME]     --nur: nur dieses Bauteil der obersten Ebene (z. B. ALU) mit Innerem
-#   --bausteine: zusaetzlich GE je Baustein der Ebene unter dem Start (direkt dort liegende Gatter extra)
+#   perl lw-ge.pl <datei.cct> [--only NAME]     --only: nur dieses Bauteil der obersten Ebene (z. B. ALU) mit Innerem
+#   --blocks: zusaetzlich GE je Baustein der Ebene unter dem Start (direkt dort liegende Gatter extra)
 # Werte der Kurs-Tabelle: AND2 1,5  AND3 2  AND4 2,5 | OR2 1,5  OR3 2  OR4 2,5 | NAND2 1  NAND3 1,5  NAND4 2  NAND6 4,5
 #   NAND8 5,5 | NOR2 1  NOR3 1,5  NOR4 2 | XOR2/XNOR2 3 | Inv 0,5 | Mult2:1 3  Mult4:1 7  Mult8:1 16
 #   Tri-State-Buffer 1 Bit 1,5, 4 Bit 4,5 | DFF 7, DFF-R 8, DFF-S 8, DFF-SR 9 (je Bit).
@@ -13,8 +13,8 @@
 #   - Reg-n = n DFF (mit angeschlossenem CLR: DFF-R); Mux-2xk = k Mult2:1
 #   - PROM und 74181 stehen nicht in der Tabelle: werden gezaehlt, aber ohne GE gemeldet.
 use strict; use warnings; use FindBin; use lib $FindBin::Bin; use LWcct;
-my @a = grep { !/^--/ } @ARGV; my ($file) = @a; my %opt; for (my $i = 0; $i < @ARGV; $i++) { $opt{nur} = $ARGV[$i + 1] if $ARGV[$i] eq q(--nur); $opt{bs} = 1 if $ARGV[$i] eq q(--bausteine) }
-die "Aufruf: perl lw-ge.pl <datei.cct> [--nur NAME]\n" unless $file;
+my @a = grep { !/^--/ } @ARGV; my ($file) = @a; my %opt; for (my $i = 0; $i < @ARGV; $i++) { $opt{nur} = $ARGV[$i + 1] if $ARGV[$i] eq q(--only); $opt{bs} = 1 if $ARGV[$i] eq q(--blocks) }
+die "Aufruf: perl lw-ge.pl <datei.cct> [--only NAME]\n" unless $file;
 my $m = LWcct::load($file);
 my %T = (AND => { 2 => 1.5, 3 => 2, 4 => 2.5 }, OR => { 2 => 1.5, 3 => 2, 4 => 2.5 }, NAND => { 2 => 1, 3 => 1.5, 4 => 2, 6 => 4.5, 8 => 5.5 },
          NOR => { 2 => 1, 3 => 1.5, 4 => 2 });

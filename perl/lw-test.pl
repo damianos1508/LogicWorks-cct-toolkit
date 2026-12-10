@@ -1,7 +1,7 @@
 #!/usr/bin/perl
 # lw-test: Testablauf aus einer Testdatei (.lwt) mit lw-sim simulieren und Soll mit Ist vergleichen
-#   perl lw-test.pl <test.lwt> [weitere.lwt ...] [--schaltung X.cct] [--quiet] [--html DATEI]
-#     --schaltung X.cct   andere Schaltung statt der in der Testdatei (z. B. eine Kopie mit eingebautem Fehler)
+#   perl lw-test.pl <test.lwt> [weitere.lwt ...] [--circuit X.cct] [--quiet] [--html DATEI]
+#     --circuit X.cct   andere Schaltung statt der in der Testdatei (z. B. eine Kopie mit eingebautem Fehler)
 #     --quiet             nur fehlerhafte Schritte und das Ergebnis ausgeben
 #     --html DATEI        Tabelle (Nr, Eingaben, Soll, Ist, OK, Kommentar) als HTML-Ausschnitt schreiben
 # Exit-Code 0 = alle Schritte richtig, 1 = mindestens ein Fehler, 2 = Fehler in der Testdatei
@@ -29,12 +29,12 @@ use strict; use warnings; use FindBin; use lib $FindBin::Bin; use LWcct; use Fil
 
 my (@files, $over, $quiet, $html);
 while (@ARGV) { my $o = shift;
-  if    ($o eq '--schaltung') { $over = shift }
+  if    ($o eq '--circuit') { $over = shift }
   elsif ($o eq '--quiet')     { $quiet = 1 }
   elsif ($o eq '--html')      { $html = shift }
   elsif ($o =~ /^--/)         { die "Unbekannte Option $o\n" }
   else                        { push @files, $o } }
-die "Aufruf: perl lw-test.pl <test.lwt> [...] [--schaltung X.cct] [--quiet] [--html DATEI]\n" unless @files;
+die "Aufruf: perl lw-test.pl <test.lwt> [...] [--circuit X.cct] [--quiet] [--html DATEI]\n" unless @files;
 
 my ($sum_ok, $sum_n, $bad_files, @html) = (0, 0, 0);
 for my $f (@files) {

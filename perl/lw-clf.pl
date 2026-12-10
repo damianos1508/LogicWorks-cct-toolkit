@@ -1,14 +1,16 @@
 #!/usr/bin/perl
 # lw-clf: LogicWorks-Bibliotheken (.clf) lesen und schreiben
 #
-#   perl lw-clf.pl liste LIB.clf
-#   perl lw-clf.pl aus   LIB.clf NAME DATEI          Block auspacken (Unterschaltung als .cct, PROM/RAM als Rohdaten)
-#   perl lw-clf.pl setze LIB.clf NAME --datei X.cct [--symbol H.cct] [--ziel NEU.clf]
+#   perl lw-clf.pl list LIB.clf
+#   perl lw-clf.pl extract   LIB.clf NAME DATEI          Block auspacken (Unterschaltung als .cct, PROM/RAM als Rohdaten)
+#   perl lw-clf.pl set LIB.clf NAME --circuit X.cct [--symbol H.cct] [--target NEU.clf]
 #        Unterschaltung aus einer Schaltung mit Port In/Out (z. B. *_innen.cct). Das Symbol bleibt das des
 #        vorhandenen Eintrags; fuer einen neuen Eintrag kommt es aus dem Typ NAME in H.cct.
-#   perl lw-clf.pl setze LIB.clf NAME --aus H.cct [--ziel NEU.clf]
+#   perl lw-clf.pl set LIB.clf NAME --from H.cct [--target NEU.clf]
 #        Eintrag aus dem Typ NAME in H.cct: Unterschaltung (Innenschaltung + Symbol) oder PROM/RAM (Daten + Symbol).
-#   Mehrere Eintraege auf einmal: "setze LIB.clf NAME1,NAME2,... --aus H.cct"
+#   Mehrere Eintraege auf einmal: "set LIB.clf NAME1,NAME2,... --from H.cct"
+#   perl lw-clf.pl copy LIB.clf --target NEU.clf    unveraendert neu schreiben (Pruefung, raeumt alte Fassungen weg)
+#   Beim Schreiben bleibt die vorige Fassung als LIB.clf.bak.
 #
 # Aufbau einer .clf (geprueft an drei mit LogicWorks erstellten Bibliotheken, 2026-12-02):
 #   (F1(y<8 hex: Position des Verzeichnisses>)  je Bauteil  (\x8E(\x8F Name auf 32 Zeichen)(\x8B<hex Laenge>"<Block>))
@@ -20,8 +22,8 @@
 use strict; use warnings; use FindBin; use lib $FindBin::Bin; use LWcct;
 
 my ($cmd, $lib, @rest) = @ARGV;
-die "Aufruf: perl lw-clf.pl liste|aus|setze LIB.clf ... (siehe Kopf)\n" unless $cmd && $lib;
-my %o; my @pos; while (@rest) { my $a = shift @rest; if ($a =~ /^--(datei|symbol|aus|ziel)$/) { $o{$1} = shift @rest } else { push @pos, $a } }
+die "Aufruf: perl lw-clf.pl list|extract|set|copy LIB.clf ... (siehe Kopf)\n" unless $cmd && $lib;
+my %o; my @pos; while (@rest) { my $a = shift @rest; if ($a =~ /^--(circuit|symbol|from|target)$/) { $o{$1} = shift @rest } else { push @pos, $a } }
 
 sub slurp { my $f = shift; open my $h, '<:raw', $f or die "$f: $!\n"; local $/; my $s = <$h>; close $h; $s }
 sub esc32 { my $n = shift; die "Name '$n' laenger als 32 Zeichen\n" if length $n > 32; "(\x8F " . sprintf('%X', length $n) . " \"$n" . (' ' x (32 - length $n)) . ")" }
@@ -50,10 +52,13 @@ sub lib_write {
     $idx .= "(u" . LWcct::str_tag('g', $x->{name}) . "(x" . sprintf('%X', $ps) . ")(~" . sprintf('%08X', $pb) . "))";
   }
   my $s = sprintf('(F1(y%08X)', $off0 + length $body) . $body . "(t$idx))";
-  open my $h, '>:raw', $f or die "$f: $!\n"; print $h $s; close $h;
-  # Gegenlesen
-  my $chk = lib_read($f); die "Gegenlesen: Anzahl falsch\n" unless @$chk == @$e;
-  for my $i (0 .. $#$e) { die "Gegenlesen: $e->[$i]{name} weicht ab\n" unless $chk->[$i]{blob} eq $e->[$i]{blob} && $chk->[$i]{sym} eq $e->[$i]{sym} }
+  # erst in eine Zwischendatei schreiben und gegenlesen; die Bibliothek wird erst danach ersetzt, die alte bleibt als .bak
+  my $tmp = "$f.tmp"; open my $h, '>:raw', $tmp or die "$tmp: $!\n"; print $h $s; close $h or die "$tmp: $!\n";
+  my $chk = eval { lib_read($tmp) }; my $err = $@ || (@$chk == @$e ? '' : "Anzahl falsch\n");
+  for my $i (0 .. $#$e) { last if $err; $err = "$e->[$i]{name} weicht ab\n" unless $chk->[$i]{blob} eq $e->[$i]{blob} && $chk->[$i]{sym} eq $e->[$i]{sym} }
+  if ($err) { unlink $tmp; die "Gegenlesen: $err" }
+  if (-e $f) { unlink "$f.bak"; rename $f, "$f.bak" or die "$f.bak: $!\n" }
+  rename $tmp, $f or die "$f: $! (neue Fassung liegt in $tmp)\n";
 }
 
 # ---------------------------------------------------------------- .cct-Typ -> Bibliotheksform
@@ -117,35 +122,35 @@ sub blob_sub {
 sub dev_pos { my ($m, $c) = @_; for my $d (values %{ $c->{dev} }) { my $w = LWcct::kid($d->{node}, 'W') or next; $d->{pos} = [map { LWcct::hx($_) } split ' ', LWcct::at($w)] } }
 
 # ---------------------------------------------------------------- Befehle
-if ($cmd eq 'liste') {
+if ($cmd eq 'list') {
   for my $x (@{ lib_read($lib) }) {
     my $art = substr($x->{blob}, 0, 2) eq '(F' ? 'Unterschaltung' : 'Daten (PROM/RAM)';
     my $p = () = $x->{sym} =~ /\(\x88/g; printf "%-32s %-17s %7d Byte, %d Pins\n", $x->{name}, $art, length $x->{blob}, $p;
   }
   exit 0;
 }
-if ($cmd eq 'aus') {
+if ($cmd eq 'extract') {
   my ($name, $out) = @pos; my ($x) = grep { $_->{name} eq $name } @{ lib_read($lib) } or die "$name nicht in $lib\n";
   open my $h, '>:raw', $out or die "$out: $!\n"; print $h $x->{blob}; close $h; print "$name -> $out (" . length($x->{blob}) . " Byte)\n"; exit 0;
 }
-if ($cmd eq 'kopie') {                         # unveraendert neu schreiben (Pruefung des Schreibens, raeumt alte Fassungen weg)
-  my $e = lib_read($lib); lib_write(($o{ziel} // die "--ziel fehlt\n"), $e); print "geschrieben: $o{ziel} (" . (-s $o{ziel}) . " Byte)\n"; exit 0;
+if ($cmd eq 'copy') {                         # unveraendert neu schreiben (Pruefung des Schreibens, raeumt alte Fassungen weg)
+  my $e = lib_read($lib); lib_write(($o{target} // die "--target fehlt\n"), $e); print "geschrieben: $o{target} (" . (-s $o{target}) . " Byte)\n"; exit 0;
 }
-die "unbekannter Befehl $cmd\n" unless $cmd eq 'setze';
+die "unbekannter Befehl $cmd\n" unless $cmd eq 'set';
 my $e = -e $lib ? lib_read($lib) : [];
-my $ziel = $o{ziel} // $lib;
+my $ziel = $o{target} // $lib;
 die "LogicWorks laeuft - bitte erst schliessen (es haelt Bibliotheken offen)\n" if !$ENV{LW_CLF_TROTZDEM} && `tasklist /FI "IMAGENAME eq LogicWorks.exe" 2>NUL` =~ /LogicWorks/i;
 for my $name (split /,/, $pos[0] // die "NAME fehlt\n") {
   my ($old) = grep { $_->{name} eq $name } @$e; my %neu = (name => $name);
-  if ($o{datei}) {
-    my $m = LWcct::load($o{datei}); my ($c) = grep { $_->{owner} eq 'top' } @{ $m->{circuits} }; dev_pos($m, $c);
+  if ($o{circuit}) {
+    my $m = LWcct::load($o{circuit}); my ($c) = grep { $_->{owner} eq 'top' } @{ $m->{circuits} }; dev_pos($m, $c);
     my ($E) = grep { $_->{tag} eq 'E' } @{ $m->{root}{kids}[0]{kids} };
     $neu{blob} = blob_sub($m, $c, $E);
     if ($old) { $neu{sym} = $old->{sym} }
     else { my $h = LWcct::load($o{symbol} // die "$name ist neu: --symbol H.cct mit dem Typ $name angeben\n");
            my ($t) = grep { $_->{name} eq $name } values %{ $h->{types} } or die "Typ $name nicht in $o{symbol}\n"; $neu{sym} = sym_lib($h, $t) }
-  } elsif ($o{aus}) {
-    my $m = LWcct::load($o{aus}); my @t = grep { $_->{name} eq $name } values %{ $m->{types} } or die "Typ $name nicht in $o{aus}\n";
+  } elsif ($o{from}) {
+    my $m = LWcct::load($o{from}); my @t = grep { $_->{name} eq $name } values %{ $m->{types} } or die "Typ $name nicht in $o{from}\n";
     my $t = $t[0]; my $n = $t->{node};
     if (my $E = LWcct::kid($n, 'E')) {
       my ($c) = grep { $_->{owner} eq "type:$t->{key}" } @{ $m->{circuits} }; dev_pos($m, $c); $neu{blob} = blob_sub($m, $c, $E);
@@ -153,7 +158,7 @@ for my $name (split /,/, $pos[0] // die "NAME fehlt\n") {
       my $r = LWcct::kid($d, 'r') or die "$name: (e) ohne Daten\n"; $neu{blob} = substr($m->{raw}, $r->{blob}[0], $r->{blob}[1]);
     } else { die "$name: weder Unterschaltung noch PROM-Daten - einfache Bauteile gehoeren in die LogicWorks-Bibliotheken\n" }
     $neu{sym} = sym_lib($m, $t);
-  } else { die "--datei oder --aus angeben\n" }
+  } else { die "--circuit oder --from angeben\n" }
   if ($old) { %$old = %neu; print "ersetzt: $name\n" } else { push @$e, \%neu; print "neu:     $name\n" }
 }
 lib_write($ziel, $e);

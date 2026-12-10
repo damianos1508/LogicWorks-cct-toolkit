@@ -1,10 +1,10 @@
 #!/usr/bin/perl
 # lw-svg: Uebersichtsbild der obersten Ebene einer .cct als SVG (Bauteilkoerper, Pins, Leitungen, Busse, Namen)
-#   perl lw-svg.pl X.cct bild.svg [--png bild.png] [--breite 2400] [--bereich x0,y0,x1,y1]
+#   perl lw-svg.pl X.cct bild.svg [--png bild.png] [--width 2400] [--area x0,y0,x1,y1]
 # Keine Kopie von LogicWorks: Koerper = Rechteck um die inneren Pin-Enden, Leitungen = alle (= x1 y1 x2 y2)-Stuecke.
 # --png druckt das SVG mit Edge headless als Bildschirmfoto.
 use strict; use warnings; use FindBin; use lib $FindBin::Bin; use LWcct;
-my ($in, $out, %o) = (shift, shift); while (@ARGV) { my $a = shift; if ($a eq '--png') { $o{png} = shift } elsif ($a eq q{--breite}) { $o{w} = shift } elsif ($a eq q{--bereich}) { $o{b} = [ split q{,}, shift ] } else { die "unbekannt: $a\n" } }
+my ($in, $out, %o) = (shift, shift); while (@ARGV) { my $a = shift; if ($a eq '--png') { $o{png} = shift } elsif ($a eq q{--width}) { $o{w} = shift } elsif ($a eq q{--area}) { $o{b} = [ split q{,}, shift ] } else { die "unbekannt: $a\n" } }
 die "perl lw-svg.pl X.cct bild.svg [--png bild.png]\n" unless $in && $out;
 my $m = LWcct::load($in); my $c = $m->{top};
 my (@seg, @bus, @box, @pin, @txt, @dot); my ($x0, $y0, $x1, $y1) = (1e9, 1e9, -1e9, -1e9);

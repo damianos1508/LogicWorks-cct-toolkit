@@ -1,11 +1,11 @@
 #!/usr/bin/perl
 # lw-funk: "Funkverbindungen" finden - Pins, die nur ueber den Netznamen (oder gar nicht sichtbar) verbunden sind.
-#   perl lw-funk.pl <datei.cct> [--alle]      (--alle: auch Netze mit Bus/Breakout einzeln auflisten)
+#   perl lw-funk.pl <datei.cct> [--all]      (--all: auch Netze mit Bus/Breakout einzeln auflisten)
 # Je Netz und Ebene: Gruppen (= gezeichnete Teilstuecke) zaehlen und in jeder Gruppe pruefen, ob alle Pin-Enden
 # ueber Leitungsstuecke zusammenhaengen. Ein Netz mit mehr als einer Gruppe ist per Namen verbunden ("Funk").
 # Netze an Breakouts gelten als Bus-Signale (LogicWorks verbindet sie ueber den gezeichneten Bus) und werden getrennt gezaehlt.
 use strict; use warnings; use FindBin; use lib $FindBin::Bin; use LWcct;
-my ($file) = grep { !/^--/ } @ARGV; die "Aufruf: perl lw-funk.pl <datei.cct> [--alle]\n" unless $file; my $alle = grep { $_ eq '--alle' } @ARGV;
+my ($file) = grep { !/^--/ } @ARGV; die "Aufruf: perl lw-funk.pl <datei.cct> [--all]\n" unless $file; my $alle = grep { $_ eq '--all' } @ARGV;
 my $m = LWcct::load($file); my $X = \&LWcct::hx; my ($nf, $nb, $nz) = (0, 0, 0);
 sub items { my $raw = shift; my @it; my $i = 2; my $L = length $raw;
   while ($i < $L - 1) { if (substr($raw, $i, 1) ne '(') { $i++; next } my ($d, $j) = (0, $i);

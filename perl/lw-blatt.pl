@@ -1,14 +1,14 @@
 #!/usr/bin/perl
 # lw-blatt: Zeichenblatt (Seitenraster) so setzen, dass die ganze oberste Schaltung auf dem Blatt liegt.
-#   perl lw-blatt.pl <ein.cct> <aus.cct> [--rand 700]
+#   perl lw-blatt.pl <ein.cct> <aus.cct> [--margin 700]
 # LogicWorks speichert das Blatt im Ansichts-Eintrag (K1(0 ..)): ([ Blattflaeche)(\ Scrollflaeche)(] Fenster)(_ sichtbarer
 # Ausschnitt) ... (^ eine Seite, A4 hoch: 8260 x 11760)(\xA0 Spalten Zeilen). Von lw-build erzeugte Dateien haben dort
 # "(\xA00 0)" (kein Blatt), dann ragt eine grosse Schaltung ueber den Rand. Geprueft 2026-11-04: LogicWorks oeffnet die
 # so gesetzten Werte (7 x 2 Seiten); aufgebaut wie in von LogicWorks gespeicherten Dateien.
 use strict; use warnings; use FindBin; use lib $FindBin::Bin; use LWcct;
-my @a = grep { !/^--/ } @ARGV; my $rand = 700; for (my $i = 0; $i < @ARGV; $i++) { $rand = $ARGV[$i + 1] if $ARGV[$i] eq '--rand' }
-@a = (); for (my $i = 0; $i < @ARGV; $i++) { if ($ARGV[$i] eq '--rand') { $i++; next } push @a, $ARGV[$i] }
-my ($in, $out) = @a; die "Aufruf: perl lw-blatt.pl <ein.cct> <aus.cct> [--rand 700]\n" unless $out; die "Ausgabe darf nicht die Eingabe sein\n" if lc $in eq lc $out;
+my @a = grep { !/^--/ } @ARGV; my $rand = 700; for (my $i = 0; $i < @ARGV; $i++) { $rand = $ARGV[$i + 1] if $ARGV[$i] eq '--margin' }
+@a = (); for (my $i = 0; $i < @ARGV; $i++) { if ($ARGV[$i] eq '--margin') { $i++; next } push @a, $ARGV[$i] }
+my ($in, $out) = @a; die "Aufruf: perl lw-blatt.pl <ein.cct> <aus.cct> [--margin 700]\n" unless $out; die "Ausgabe darf nicht die Eingabe sein\n" if lc $in eq lc $out;
 my $m = LWcct::load($in); my $c = $m->{top}; my $s = $m->{raw};
 my ($x0, $y0, $x1, $y1) = (1e9, 1e9, -1e9, -1e9);
 my $grow = sub { my ($x, $y) = @_; $x0 = $x if $x < $x0; $x1 = $x if $x > $x1; $y0 = $y if $y < $y0; $y1 = $y if $y > $y1 };

@@ -2,19 +2,19 @@
 # lw-baustein: aus einer Schaltung mit Port In / Port Out einen Baustein (Unterschaltung) machen und als Typ in
 # eine Zieldatei einfuegen. Danach laesst er sich mit lw-build wie jedes Bauteil setzen:  gate X1 NAME PIN=NETZ ...
 #
-#   perl lw-baustein.pl <ziel.cct> <block.cct> <NAME> <aus.cct> [--links "p1 p2 .."] [--rechts "q1 q2 .."]
+#   perl lw-baustein.pl <ziel.cct> <block.cct> <NAME> <aus.cct> [--left "p1 p2 .."] [--right "q1 q2 .."]
 #
 #   Symbol: Rechteck, Eingaenge (Port In) links, Ausgaenge (Port Out) rechts, von oben nach unten in der Reihenfolge
-#   der Ports im Block (nach y, dann x) oder wie mit --links/--rechts angegeben. Pins im Abstand 140 auf dem 70er-Raster.
+#   der Ports im Block (nach y, dann x) oder wie mit --left/--right angegeben. Pins im Abstand 140 auf dem 70er-Raster.
 #   Die Blockschaltung wird als Typ-Schaltung eingebettet (so speichert LogicWorks Unterschaltungen).
 #   Typverweise (X ..) der Blockschaltung werden auf die Typen der Zieldatei umgeschluesselt; fehlende Typen (auch
 #   weitere Bausteine = Verschachtelung) werden mitkopiert. Gibt es NAME schon in der Zieldatei, bricht das Werkzeug ab.
 use strict; use warnings; use FindBin; use lib $FindBin::Bin; use LWcct; use LWlib;
 
-my @a = grep { !/^--/ } @ARGV; my %opt; for (my $i = 0; $i < @ARGV; $i++) { $opt{$1} = $ARGV[++$i] if $ARGV[$i] =~ /^--(links|rechts|bidir)$/ }
+my @a = grep { !/^--/ } @ARGV; my %opt; for (my $i = 0; $i < @ARGV; $i++) { $opt{$1} = $ARGV[++$i] if $ARGV[$i] =~ /^--(left|right|bidir)$/ }
 @a = (); for (my $i = 0; $i < @ARGV; $i++) { if ($ARGV[$i] =~ /^--/) { $i++; next } push @a, $ARGV[$i] }
 my ($zf, $bf, $NAME, $out) = @a;
-die "Aufruf: perl lw-baustein.pl <ziel.cct> <block.cct> <NAME> <aus.cct> [--links \"..\"] [--rechts \"..\"]\n" unless $out;
+die "Aufruf: perl lw-baustein.pl <ziel.cct> <block.cct> <NAME> <aus.cct> [--left \"..\"] [--right \"..\"]\n" unless $out;
 die "Ausgabe darf nicht die Zieldatei sein\n" if lc $zf eq lc $out;
 my $T = LWcct::load($zf); my $B = LWcct::load($bf);
 # Bauteilnummern lueckenlos machen (1..N): LogicWorks liest die Instanzkopie einer Unterschaltung nur, wenn die Bauteile
@@ -42,8 +42,8 @@ for my $d (sort { $a->{y} <=> $b->{y} || $a->{x} <=> $b->{x} } values %{ $B->{to
   elsif ($t->{name} eq 'Port Out') { push @outp, $d->{name} // die "Port Out ohne Namen (#$d->{id})\n" }
   elsif ($t->{name} eq 'Port Bidir') { push @bi, $d->{name} // die "Port Bidir ohne Namen (#$d->{id})\n" } }
 if ($opt{bidir}) { my @l = split ' ', $opt{bidir}; my %h = map { $_ => 1 } @bi; die "--bidir: $_ ist kein Port Bidir\n" for grep { !$h{$_} } @l; die "--bidir: nicht alle Port Bidir genannt\n" unless @l == @bi; @bi = @l }
-if ($opt{links})  { my @l = split ' ', $opt{links};  my %h = map { $_ => 1 } @in;   die "--links: $_ ist kein Port In\n"  for grep { !$h{$_} } @l; die "--links: nicht alle Port In genannt\n"  unless @l == @in;   @in = @l }
-if ($opt{rechts}) { my @l = split ' ', $opt{rechts}; my %h = map { $_ => 1 } @outp; die "--rechts: $_ ist kein Port Out\n" for grep { !$h{$_} } @l; die "--rechts: nicht alle Port Out genannt\n" unless @l == @outp; @outp = @l }
+if ($opt{left})  { my @l = split ' ', $opt{left};  my %h = map { $_ => 1 } @in;   die "--left: $_ ist kein Port In\n"  for grep { !$h{$_} } @l; die "--left: nicht alle Port In genannt\n"  unless @l == @in;   @in = @l }
+if ($opt{right}) { my @l = split ' ', $opt{right}; my %h = map { $_ => 1 } @outp; die "--right: $_ ist kein Port Out\n" for grep { !$h{$_} } @l; die "--right: nicht alle Port Out genannt\n" unless @l == @outp; @outp = @l }
 die "Block hat keine Ports\n" unless @in || @outp || @bi;
 # Bidirektionale Ports (Pin-Code 3 wie bei Bausteinen aus Port Bidir, z. B. ein Bidir-Register aus einer eigenen .clf) stehen links oben,
 # darunter die Eingaenge; in der Pinliste kommen sie nach den Ausgaengen und zaehlen zu den Ausgaengen.

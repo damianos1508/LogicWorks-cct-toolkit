@@ -1,19 +1,19 @@
 #!/usr/bin/perl
 # lw-delay: Verzoegerung von Gattern als Bauteil-Attribut Delay.Dev (Attribut 37) eintragen.
-#   perl lw-delay.pl <in.cct> <out.cct> --typ NAME[,NAME..] [--regel ge|N]
-#   --typ:   nur Gatter in diesen Bausteinen (Typ-Schaltung und alle Instanzkopien); "top" = oberste Ebene
-#   --regel ge (Standard): Stufen in Zellen der Kurs-Tabelle GateEquivalents, wie lw-pfad --ge:
+#   perl lw-delay.pl <in.cct> <out.cct> --type NAME[,NAME..] [--rule ge|N]
+#   --type:   nur Gatter in diesen Bausteinen (Typ-Schaltung und alle Instanzkopien); "top" = oberste Ebene
+#   --rule ge (Standard): Stufen in Zellen der Kurs-Tabelle GateEquivalents, wie lw-pfad --ge:
 #            AND/OR/NOR bis 4, NAND bis 8 Eingaenge = 1; breiter = Baum (AND-5 = 2, AND-8 = 2, OR-8 = 2);
 #            XOR-n = ceil(log2 n) (XOR-8 = 3); mit Inversionskreis an einem Eingang +1 (Inv davor).
-#   --regel N: alle Gatter bekommen N.
+#   --rule N: alle Gatter bekommen N.
 # LogicWorks speichert die Verzoegerung eines Bauteils so: (\x83(\x8437)(G1041002)(g<len> "<wert>)); ohne Attribut
 # gilt die Standardverzoegerung des Bauteils. lw-sim liest das Attribut ebenfalls.
 use strict; use warnings; use FindBin; use lib $FindBin::Bin; use LWcct;
 my @a = grep { !/^--/ } @ARGV; my ($in, $out) = @a; my %o;
-for (my $i = 0; $i < @ARGV; $i++) { $o{$1} = $ARGV[++$i] if $ARGV[$i] =~ /^--(typ|regel)$/ }
-die "Aufruf: perl lw-delay.pl <in.cct> <out.cct> --typ NAME[,NAME] [--regel ge|N]\n" unless $out && $o{typ};
+for (my $i = 0; $i < @ARGV; $i++) { $o{$1} = $ARGV[++$i] if $ARGV[$i] =~ /^--(type|rule)$/ }
+die "Aufruf: perl lw-delay.pl <in.cct> <out.cct> --type NAME[,NAME] [--rule ge|N]\n" unless $out && $o{type};
 die "Ausgabe darf nicht die Eingabe sein\n" if lc $in eq lc $out;
-my $regel = $o{regel} // 'ge'; my %typ = map { $_ => 1 } split /,/, $o{typ};
+my $regel = $o{rule} // 'ge'; my %typ = map { $_ => 1 } split /,/, $o{type};
 my $m = LWcct::load($in);
 sub stufen { my ($tn, $inv) = @_;
   if ($tn =~ /^(NAND|AND|NOR|OR)-?(\d+)/) { my ($g, $n) = ($1, $2); my $max = $g eq 'NAND' ? 8 : 4; my $s = 0; my $k = 1; while ($k < $n) { $k *= $max; $s++ } return ($s || 1) + ($inv ? 1 : 0) }

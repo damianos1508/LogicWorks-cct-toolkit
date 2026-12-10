@@ -26,7 +26,7 @@ my ($fh2, $f2) = tempfile(SUFFIX => '.cct', UNLINK => 1); close $fh2;
 if ($plan =~ /^(busbau|gen):(.*)$/s) {   # Plan erst hier aus der Innenschaltung erzeugen: "busbau:OPTIONEN" (lw-busbau) bzw. "gen:SKRIPT OPTIONEN"
   my ($art, @arg) = ($1, split ' ', $2); my $skript = $art eq 'busbau' ? "$FindBin::Bin/lw-busbau.pl" : shift @arg;
   my ($fh3, $f3) = tempfile(SUFFIX => '.txt', UNLINK => 1); close $fh3;
-  system($^X, $skript, $f1, $f2, @arg, '--plan', $f3, '--nurplan', 1) == 0 or die "Plan-Erzeugung fehlgeschlagen\n"; $plan = $f3 }
+  system($^X, $skript, $f1, $f2, @arg, '--plan', $f3, '--plan-only', 1) == 0 or die "Plan-Erzeugung fehlgeschlagen\n"; $plan = $f3 }
 system($^X, "$FindBin::Bin/lw-build.pl", $f1, $plan, $f2) == 0 or die "lw-build fehlgeschlagen\n";
 
 # 2. Ergebnis zurueckspielen

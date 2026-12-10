@@ -1,7 +1,7 @@
 #!/usr/bin/perl
 # lw-busbau: oberste Ebene einer Schaltung mit einem Bus neu zeichnen (gleiche Netzliste)
 #
-#   perl lw-busbau.pl EIN.cct AUS.cct [--spalten N] [--reihe NAME,NAME,...] [--plan DATEI]
+#   perl lw-busbau.pl EIN.cct AUS.cct [--columns N] [--order NAME,NAME,...] [--plan DATEI]
 #
 # Aufbau (Kamm-Bus): N Spalten mit Bausteinen, zwischen und neben den Spalten senkrechte Buslinien V0..VN,
 # unten waagrecht zu EINEM Bus verbunden. Jeder Pin bekommt einen Breakout genau auf seiner Hoehe:
@@ -11,13 +11,13 @@
 # Port In / Port Bidir stehen links aussen an V0, Port Out und Binary Probes rechts aussen an VN (bzw. links
 # weiter unten, wenn rechts der Platz nicht reicht). Unbenannte Netze heissen wie ihr Port oder N<Nr>,
 # unbenannte Bauteile bekommen Namen (Typkuerzel + Nummer). Gedrehte Bauteile werden ungedreht neu gesetzt.
-# --reihe legt die Reihenfolge der Bausteine fest (Namen bzw. #id der Eingabe, Rest danach); Spalten werden der
-# Reihe nach gleichmaessig gefuellt. "/" in --reihe setzt feste Spaltengrenzen (A,B/C/D,E = 3 Spalten).
-# --ausgaenge2 1: Port Out/Proben an eigener Buslinie ganz rechts, Ports auf beiden Seiten. --portabstand N (Standard 490).
+# --order legt die Reihenfolge der Bausteine fest (Namen bzw. #id der Eingabe, Rest danach); Spalten werden der
+# Reihe nach gleichmaessig gefuellt. "/" in --order setzt feste Spaltengrenzen (A,B/C/D,E = 3 Spalten).
+# --output-line 1: Port Out/Proben an eigener Buslinie ganz rechts, Ports auf beiden Seiten. --port-spacing N (Standard 490).
 use strict; use warnings; use FindBin; use lib $FindBin::Bin; use LWcct;
 
-my ($in, $out, @a) = @ARGV; die "Aufruf: perl lw-busbau.pl EIN.cct AUS.cct [--spalten N] [--reihe A,B,..] [--plan DATEI]\n" unless $in && $out;
-my %o = (spalten => 1); while (@a) { my $k = shift @a; $k =~ s/^--// or die "Option $k?\n"; $o{$k} = shift @a }
+my ($in, $out, @a) = @ARGV; die "Aufruf: perl lw-busbau.pl EIN.cct AUS.cct [--columns N] [--order A,B,..] [--plan DATEI]\n" unless $in && $out;
+my %o = (columns => 1); while (@a) { my $k = shift @a; $k =~ s/^--// or die "Option $k?\n"; $o{$k} = shift @a }
 my $m = LWcct::load($in); my ($c) = grep { $_->{owner} eq 'top' } @{ $m->{circuits} };
 my $G = 70; my $r70 = sub { my $v = shift; $G * int(($v + ($v >= 0 ? $G / 2 : -$G / 2)) / $G) };
 
@@ -56,12 +56,12 @@ sub geo {                                   # Pin-Enden relativ (ungespiegelt) u
 my (@inner, @portl, @outr);
 for my $d (@devs) { my $t = LWcct::type_of($m, $d); next if $t->{name} eq 'Breakout';
   if ($t->{name} =~ /^Port (In|Bidir)$/) { push @portl, $d } elsif ($t->{name} eq 'Port Out' || $t->{name} eq 'Binary Probe') { push @outr, $d } else { push @inner, $d } }
-my %spalte;   # "/" in --reihe trennt feste Spalten: --reihe A,B/C/D,E
-if ($o{reihe}) { my %rk; my $i = 0; my $g = 0;
-  for my $grp (split m{/}, $o{reihe}) {
-    for my $r (split /,/, $grp) { my ($d) = grep { $r =~ /^#(\w+)$/ ? $_->{id} eq uc $1 : ($dname{ $_->{id} } eq $r || ($_->{name} // '') eq $r) } @inner; die "--reihe: $r unbekannt\n" unless $d; $rk{ $d->{id} } = ++$i; $spalte{ $d->{id} } = $g }
+my %spalte;   # "/" in --order trennt feste Spalten: --order A,B/C/D,E
+if ($o{order}) { my %rk; my $i = 0; my $g = 0;
+  for my $grp (split m{/}, $o{order}) {
+    for my $r (split /,/, $grp) { my ($d) = grep { $r =~ /^#(\w+)$/ ? $_->{id} eq uc $1 : ($dname{ $_->{id} } eq $r || ($_->{name} // '') eq $r) } @inner; die "--order: $r unbekannt\n" unless $d; $rk{ $d->{id} } = ++$i; $spalte{ $d->{id} } = $g }
     $g++ }
-  $o{spalten} = $g if $o{reihe} =~ m{/};
+  $o{columns} = $g if $o{order} =~ m{/};
   @inner = sort { ($rk{ $a->{id} } // 1e6 + hex $a->{id}) <=> ($rk{ $b->{id} } // 1e6 + hex $b->{id}) } @inner }
 
 # ---- Maße der Bausteine
@@ -75,14 +75,14 @@ for my $d (@inner) { my $t = LWcct::type_of($m, $d); my @p = grep { $pnet{"$d->{
   $M{ $d->{id} } = { p => \@p, xl => $xl, xr => $xr, yt => $yt, yb => $yb, top => \@top, bot => \@bot, h => ($yb - $yt) + $above + $below + 490, above => $above } }
 
 # ---- Spalten fuellen
-my $K = $o{spalten}; my $H = 0; $H += $M{ $_->{id} }{h} for @inner; my $ziel = $H / $K;
+my $K = $o{columns}; my $H = 0; $H += $M{ $_->{id} }{h} for @inner; my $ziel = $H / $K;
 my @col = ([]); my $acc = 0;
-if ($o{reihe} && $o{reihe} =~ m{/}) { @col = map { [] } 1 .. $K; push @{ $col[ $spalte{ $_->{id} } // $K - 1 ] }, $_ for @inner }
+if ($o{order} && $o{order} =~ m{/}) { @col = map { [] } 1 .. $K; push @{ $col[ $spalte{ $_->{id} } // $K - 1 ] }, $_ for @inner }
 else { for my $d (@inner) { if (@col < $K && $acc > 0 && $acc + $M{ $d->{id} }{h} / 2 > $ziel * @col) { push @col, [] } push @{ $col[-1] }, $d; $acc += $M{ $d->{id} }{h} } }
 my @V = (0); my @W;
 for my $k (0 .. $#col) { my ($w) = sort { $b <=> $a } map { $M{ $_->{id} }{xr} - $M{ $_->{id} }{xl} } @{ $col[$k] }; push @W, $w; push @V, $r70->($V[-1] + 350 + 490 + $w + 490 + 350) }
-push @V, $r70->($V[-1] + 1750) if $o{ausgaenge2};   # eigene Buslinie fuer Port Out/Proben, Ports auf beiden Seiten
-my $PA = $o{portabstand} // 490;                    # Abstand der Ports untereinander
+push @V, $r70->($V[-1] + 1750) if $o{'output-line'};   # eigene Buslinie fuer Port Out/Proben, Ports auf beiden Seiten
+my $PA = $o{'port-spacing'} // 490;                    # Abstand der Ports untereinander
 
 my $p = "# erzeugt von lw-busbau.pl aus " . ($in =~ s{.*[/\\]}{}r) . "\n" . join('', map { "#= #$_ $dname{$_}\n" } sort { hex $a <=> hex $b } keys %dname) . "delete alle\n" . join('', map { "bus V$_ $V[$_]\n" } 0 .. $#V);
 my $ymax = 0; my %side = ();
@@ -115,7 +115,7 @@ my $outer = sub { my ($d, $bus, $bx, $yy, $links) = @_; my $t = LWcct::type_of($
   my $s = $gate->($d, $r70->($tx - $ex), $r70->($yy - $ey), $mir); $s .= "breakout $bus $net \@$yy" . ($links ? ' links' : '') . "\n"; $s };
 my $yl = 0; my $yr = 0;
 for my $d (@portl) { $p .= $outer->($d, 'V0', $V[0], $yl, 1); $yl += $PA }
-if ($o{ausgaenge2}) {   # erste Haelfte links an der Ausgangslinie, zweite Haelfte rechts davon
+if ($o{'output-line'}) {   # erste Haelfte links an der Ausgangslinie, zweite Haelfte rechts davon
   my $half = int((@outr + 1) / 2); my $ya = 0;
   for my $i (0 .. $#outr) { if ($i == $half) { $yr = $ya; $ya = 0 } $p .= $outer->($outr[$i], "V$#V", $V[-1], $ya, $i < $half ? 1 : 0); $ya += $PA }
   $yr = $ya if $ya > $yr }
@@ -126,5 +126,5 @@ my ($jy) = sort { $b <=> $a } $ymax, $yl, $yr; $jy = $r70->($jy + 700);
 $p .= "busjoin " . join(' ', map { "V$_" } 0 .. $#V) . " $jy\nwire alle\nwire anbinden alle\n";
 my $plan = $o{plan} // "$out.plan.txt"; open my $h, '>', $plan or die "$plan: $!\n"; print $h $p; close $h;
 printf "Plan: %s (%d Bausteine in %d Spalten, %d Ports/Proben, Hoehe %d)\n", $plan, scalar @inner, $K, @portl + @outr, $jy;
-exit 0 if $o{nurplan};
+exit 0 if $o{'plan-only'};
 system($^X, "$FindBin::Bin/lw-build.pl", $in, $plan, $out) == 0 or die "lw-build fehlgeschlagen\n";

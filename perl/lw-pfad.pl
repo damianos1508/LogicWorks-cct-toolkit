@@ -1,6 +1,6 @@
 #!/usr/bin/perl
 # lw-pfad: kritischer Pfad (laengste Laufzeit) einer Schaltung, Unterschaltungen werden mitgerechnet.
-#   perl lw-pfad.pl <datei.cct> [--bis NETZ,NETZ..] [--alle] [--stufen] [--ge] [--kurz]
+#   perl lw-pfad.pl <datei.cct> [--to NETZ,NETZ..] [--all] [--stages] [--ge] [--shortest]
 # Quellen: Port In / Schalter / Tastaturen der obersten Ebene (Zeit 0) und Flipflop-Ausgaenge (Takt->Q).
 # Ziele:   Port Out / Anzeigen der obersten Ebene und Flipflop-D-Eingaenge (+ Setup).
 # Laufzeiten (74S-Typwerte wie in der Spezifikation, ns): UND/ODER/NAND/NOR 5, XOR/XNOR 10,5, NOT/Buffer 5,
@@ -9,8 +9,8 @@
 #   Port Bidir oben = Eingang und Ausgang.
 # Ausgabe: je Ziel die Ankunftszeit, dazu der laengste Pfad Schritt fuer Schritt.
 use strict; use warnings; use FindBin; use lib $FindBin::Bin; use LWcct;
-my @a = grep { !/^--/ } @ARGV; my ($file) = @a; die "Aufruf: perl lw-pfad.pl <datei.cct> [--bis NETZ,..] [--alle]\n" unless $file;
-my %opt; for (my $i = 0; $i < @ARGV; $i++) { $opt{bis} = $ARGV[$i + 1] if $ARGV[$i] eq '--bis'; $opt{alle} = 1 if $ARGV[$i] eq "--alle"; $opt{namen} = 1 if $ARGV[$i] eq "--namen" }
+my @a = grep { !/^--/ } @ARGV; my ($file) = @a; die "Aufruf: perl lw-pfad.pl <datei.cct> [--to NETZ,..] [--all]\n" unless $file;
+my %opt; for (my $i = 0; $i < @ARGV; $i++) { $opt{bis} = $ARGV[$i + 1] if $ARGV[$i] eq '--to'; $opt{alle} = 1 if $ARGV[$i] eq "--all"; $opt{namen} = 1 if $ARGV[$i] eq "--names" }
 my $m = LWcct::load($file);
 my %par; sub fnd { my $x = shift; $par{$x} //= $x; $par{$x} = fnd($par{$x}) if $par{$x} ne $x; $par{$x} } sub uni { my ($a, $b) = @_; $a = fnd($a); $b = fnd($b); $par{$a} = $b if $a ne $b }
 my (@gates, %src, %snk, %nname);
@@ -21,7 +21,7 @@ sub delay { my $t = shift;
 sub walkc { my ($c, $path, $pmap) = @_;               # pmap: Portname -> aeusseres Netz
   my %byname;
   for my $n (@{ $c->{nets} }) { my $id = "$path:$n->{id}"; fnd($id); $nname{$id} //= ($path eq 'top' ? '' : "$path/") . ($n->{name} // "N$n->{id}");
-    # Getrennte Netze mit gleichem Namen verbindet LogicWorks NICHT (wie lw-sim); nur mit --namen zusammenfassen
+    # Getrennte Netze mit gleichem Namen verbindet LogicWorks NICHT (wie lw-sim); nur mit --names zusammenfassen
     if (defined $n->{name} && $opt{namen}) { if ($byname{ $n->{name} }) { uni($id, $byname{ $n->{name} }) } else { $byname{ $n->{name} } = $id } } }
   my $net = sub { my ($d, $no) = @_; my $nn = $c->{pin2net}{"$d->{id}.$no"} or return undef; "$path:$nn->{id}" };
   for my $d (values %{ $c->{dev} }) { my $t = LWcct::type_of($m, $d) or next; my $tn = $t->{name}; my @p = @{ $t->{pins} };
@@ -57,7 +57,7 @@ sub walkc { my ($c, $path, $pmap) = @_;               # pmap: Portname -> aeusse
     warn "  Hinweis: Bauteil $tn ($path) ohne Laufzeitmodell - ignoriert\n" }
 }
 walkc($m->{top}, 'top', undef);
-# --stufen: ohne Annahmen ueber ns - jedes LogicWorks-Bauteil (Gatter, Mux, Treiber, PROM) zaehlt 1 Stufe;
+# --stages: ohne Annahmen ueber ns - jedes LogicWorks-Bauteil (Gatter, Mux, Treiber, PROM) zaehlt 1 Stufe;
 # Takt->Q und Setup = 0 (gezaehlt werden nur Bauteile zwischen den Registern).
 # --ge: Stufen in den Zellen der Kurs-Tabelle GateEquivalents (AND2-4, OR2-4, NOR2-4, NAND2-8, XOR2/XNOR2, Inv,
 # Mult2:1/4:1/8:1, Tri-State-Buffer): breitere Gatter = Baum dieser Zellen (AND-5 = 2 Stufen, XOR-8 = 3 Stufen),
@@ -67,14 +67,14 @@ sub ge_stufen { my ($tn, $inv) = @_; my $s = 1;
   if ($tn =~ /^(NAND|AND|NOR|OR)-?(\d+)/) { my ($g, $n) = ($1, $2); my $max = $g eq 'NAND' ? 8 : 4; $s = 0; my $k = 1; while ($k < $n) { $k *= $max; $s++ } $s ||= 1 }
   elsif ($tn =~ /^XN?OR-?(\d+)/) { my $n = $1; $s = 0; $s++ while (1 << $s) < $n; $s ||= 1 }
   $s + ($inv ? 1 : 0) }
-if (grep { $_ eq '--stufen' } @ARGV) { $EH = 'Stufen'; $_->[3] = 1 for @gates; $_->[0] = 0 for values %src; $_->[0] = 0 for values %snk }
+if (grep { $_ eq '--stages' } @ARGV) { $EH = 'Stufen'; $_->[3] = 1 for @gates; $_->[0] = 0 for values %src; $_->[0] = 0 for values %snk }
 if (grep { $_ eq '--ge' } @ARGV) { $EH = 'Stufen'; for my $g (@gates) { my ($tn) = $g->[0] =~ /\(([^()]*(?:\([^()]*\))?)\)$/; $g->[3] = ge_stufen($tn // '', $g->[4]) }
   $_->[0] = 0 for values %src; $_->[0] = 0 for values %snk }
 # Graph auf Wurzeln, laengster Pfad (Bellman-Ford-artig auf DAG, Rueckkopplung nur ueber FF)
 my %out; for my $g (@gates) { push @{ $out{ fnd($g->[1]) } }, $g }
-# --kurz: kuerzester Pfad von einem FF-Ausgang zu einem FF-D-Eingang (fuer die Hold-Pruefung). Zeit ab Q-Aenderung,
+# --shortest: kuerzester Pfad von einem FF-Ausgang zu einem FF-D-Eingang (fuer die Hold-Pruefung). Zeit ab Q-Aenderung,
 # mit denselben Gatterzeiten; ausgegeben werden Zeit und Anzahl Stufen, damit man mit Mindestzeiten weiterrechnen kann.
-if (grep { $_ eq '--kurz' } @ARGV) {
+if (grep { $_ eq '--shortest' } @ARGV) {
   my (%k, %kp, @kq); for my $s (keys %src) { next unless $src{$s}[1] =~ /^FF /; my $r = fnd($s); $k{$r} = 0; $kp{$r} = [ undef, $src{$s}[1], 0, 0 ]; push @kq, $r }
   while (@kq) { my $n = shift @kq; for my $g (@{ $out{$n} || [] }) { my $o = fnd($g->[2]); my $tt = $k{$n} + $g->[3];
       if (!defined $k{$o} || $tt < $k{$o} - 1e-9) { $k{$o} = $tt; $kp{$o} = [ $n, $g->[0], $g->[3], $kp{$n}[3] + 1 ]; push @kq, $o } } }
@@ -94,8 +94,8 @@ while (@q) { my $n = shift @q; die "Schleife ohne Flipflop?\n" if ++$it > 2_000_
     if ($g->[0] =~ /^(.*\[74_245\])\//) { my $x = $1; my $pg = $prev{$n} && $prev{$n}[0] ? $prev{$n}[1] : ''; next if index($pg, "$x/") == 0 }
     if (!defined $t{$o} || $tt > $t{$o} + 1e-9) { $t{$o} = $tt; $prev{$o} = [ $n, $g->[0], $g->[3] ]; push @q, $o } } }
 my %nm; for my $id (keys %nname) { my $r = fnd($id); $nm{$r} = $nname{$id} if !defined $nm{$r} || ($nname{$id} !~ /^N[0-9A-F]+$/ && length($nname{$id}) < length($nm{$r})) }
-# --zeit NETZ,..: Ankunftszeit einzelner Netze (Name oder N<id>, auch in Unterschaltungen: jeder Name, der so endet)
-if (my ($zl) = map { $ARGV[$_ + 1] } grep { $ARGV[$_] eq '--zeit' } 0 .. $#ARGV) {
+# --time NETZ,..: Ankunftszeit einzelner Netze (Name oder N<id>, auch in Unterschaltungen: jeder Name, der so endet)
+if (my ($zl) = map { $ARGV[$_ + 1] } grep { $ARGV[$_] eq '--time' } 0 .. $#ARGV) {
   for my $z (split /,/, $zl) { my %done; for my $id (sort keys %nname) { next unless $nname{$id} eq $z || $nname{$id} =~ m{/\Q$z\E$}; my $r = fnd($id); next if $done{$r}++;
       printf "%-10s %s\n", defined $t{$r} ? $t{$r} : '-', $nname{$id} } } exit 0 }
 my @res; for my $s (keys %snk) { my $r = fnd($s); next unless defined $t{$r}; push @res, [ $t{$r} + $snk{$s}[0], $snk{$s}[1], $r ] }
