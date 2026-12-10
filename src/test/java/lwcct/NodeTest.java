@@ -26,6 +26,14 @@ class NodeTest {
     }
 
     @Test
+    void hugeLengthIsAFormatErrorNotACrash() {
+        for (String s : new String[] {"(g7FFFFFFF \"abc)", "(gFFFFFFFF \"abc)", "(r7FFFFFFF abc)"}) {
+            CctFormatException e = assertThrows(CctFormatException.class, () -> parse(s), s);
+            assertTrue(e.getMessage().contains("Laengenangabe"), e.getMessage());
+        }
+    }
+
+    @Test
     void lengthPrefixedStringMayContainParens() {
         Node g = parse("(g3 \"a)b)").kid('g');
         assertEquals("a)b", g.str());

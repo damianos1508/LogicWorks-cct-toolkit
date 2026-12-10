@@ -92,10 +92,10 @@ public final class Node {
             return pos;
         }
         int start = pos + m.end();
-        int end = start + Integer.parseInt(m.group(lenGroup), 16);
+        long end = start + Long.parseLong(m.group(lenGroup), 16);   // long: a corrupt length must not wrap around
         if (end > s.length()) throw new CctFormatException("Laengenangabe reicht ueber das Dateiende", pos);
-        payload = s.substring(start, end);
-        return end;
+        payload = s.substring(start, (int) end);
+        return (int) end;
     }
 
     /** Serializes this record (for the root: the whole file). */
