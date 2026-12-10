@@ -7,11 +7,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.stream.Collectors;
 
-/** Command line: lwcct info|write|svg|verilog DATEI.cct [AUSGABE] */
+/** Command line: lwcct info|check|write|svg|verilog DATEI.cct [AUSGABE] */
 public final class Main {
     private static final String USAGE = """
             Aufruf: java -jar lwcct.jar <befehl> DATEI.cct [AUSGABE]
               info    DATEI.cct          Typen, Bauteile, Netze und Busse anzeigen
+              check   DATEI.cct          Leitungen, die nicht am Pin enden (alle Ebenen); Exit 1 bei Befund
               write   DATEI.cct NEU.cct  ueber das Objektmodell neu schreiben (bytegenau)
               svg     DATEI.cct [X.svg]  Uebersichtsbild; mit X.svg auch X.TYP.svg je Unterschaltung
               verilog DATEI.cct [X.v]    strukturelle Verilog-Netzliste
@@ -24,7 +25,7 @@ public final class Main {
     }
 
     static int run(String[] args, PrintStream out, PrintStream err) {
-        if (args.length < 2 || args.length > 3 || !args[0].matches("info|write|svg|verilog")
+        if (args.length < 2 || args.length > 3 || !args[0].matches("info|check|write|svg|verilog")
                 || (args[0].equals("write") && args.length != 3)) {
             err.println(USAGE);
             return 2;
@@ -35,6 +36,12 @@ public final class Main {
             Cct cct = Cct.read(in);
             switch (args[0]) {
                 case "info" -> info(cct, in, out);
+                case "check" -> {
+                    java.util.List<String> bad = Check.stubsOffPin(cct);
+                    bad.forEach(out::println);
+                    out.println(in.getFileName() + (bad.isEmpty() ? ": ok" : ": " + bad.size() + " Leitungsenden nicht am Pin"));
+                    return bad.isEmpty() ? 0 : 1;
+                }
                 case "write" -> {
                     if (Files.exists(target) && Files.isSameFile(in, target)) {
                         err.println("Die Eingabedatei wird nicht ueberschrieben: " + target);

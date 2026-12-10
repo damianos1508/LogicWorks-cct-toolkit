@@ -33,6 +33,18 @@ class MainTest {
     }
 
     @Test
+    void checkCleanFile() {
+        assertEquals(0, run("check", ha()));
+        assertTrue(out().contains("ok"), out());
+    }
+
+    @Test
+    void checkReportsStubOffPin() {
+        assertEquals(1, run("check", Fixtures.path("Volladdierer_Port_versetzt.cct").toString()));
+        assertTrue(out().contains("HalbAddierer: #4 [b] Port In Pin PIN1"), out());
+    }
+
+    @Test
     void infoShowsModel() {
         assertEquals(0, run("info", ha()));
         String s = out();
