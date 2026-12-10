@@ -1,0 +1,64 @@
+LogicWorks-cct-toolkit Non-Commercial License, Version 1.0
+
+Copyright (c) 2026 damianos1508
+Repository: https://github.com/damianos1508/LogicWorks-cct-toolkit
+
+1. Definitions
+
+   "Software" means the source code, documentation, test files and any other material in this repository,
+   and any modified version of it.
+
+   "Non-Commercial Purpose" means any purpose that is not Commercial Use, in particular personal study,
+   teaching, coursework, exams, academic research, theses, and work at schools, universities and other
+   non-profit educational institutions.
+
+   "Commercial Use" means any use intended for or directed toward commercial advantage or monetary
+   compensation, including selling the Software or a product that contains it, offering it as a paid
+   service, using it to provide paid services to others, or using it in the business operations of a
+   for-profit organisation.
+
+2. Permission
+
+   You may use, copy, modify and distribute the Software for Non-Commercial Purposes, free of charge,
+   provided you meet the conditions below.
+
+3. Conditions
+
+   a) Keep this license text and the copyright notice in every copy or substantial portion of the Software.
+
+   b) Mark modified versions as modified, and distribute them only under this license.
+
+   c) Attribution in larger works: if you use the Software, or results produced with it, in a thesis,
+      a seminar or project paper, a publication, teaching material, a talk, or any other work that is
+      handed in, published or shared beyond private study, name the Software and the repository, for example:
+
+         LogicWorks-cct-toolkit, https://github.com/damianos1508/LogicWorks-cct-toolkit
+
+      Private study and small exercises that are not shared do not need this attribution.
+
+4. Commercial Use
+
+   Commercial Use is not permitted under this license. It requires separate written permission from the
+   copyright holder.
+
+5. Your own circuits
+
+   This license claims no rights in the circuits, files or other results you create with the Software.
+
+6. Trademarks
+
+   LogicWorks is a trademark of its respective owner. This project is not affiliated with or endorsed by
+   that owner. This license grants no rights to any trademark.
+
+7. Termination
+
+   If you break any condition of this license, your permission ends automatically. It is restored if you
+   correct the breach within 30 days after you become aware of it.
+
+8. No Warranty and Limitation of Liability
+
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT
+   LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NON-INFRINGEMENT.
+   IN NO EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN
+   AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR
+   THE USE OR OTHER DEALINGS IN THE SOFTWARE.
