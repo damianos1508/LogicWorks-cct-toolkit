@@ -260,10 +260,11 @@ while (my $l = <$pf>) { $ln++; $l =~ s/#(?![0-9A-Fa-f])[^\n]*//; $l =~ s/\s+#\s.
 # ---------------------------------------------------------------- offene Pins komplexer Bauteile anschliessen
 # LogicWorks stuerzt beim Laden ab ("Internal Error, Exception SendUnpackNotifies"), wenn ein neu eingefuegter
 # Zaehler/Register/Schieberegister einen offenen Pin hat (geprueft 2026-10-21: Counter-4 mit offenem CO, Reg-4 und
-# Shift Reg-8 einzeln, auch mit offenen Eingaengen). Einfache Gatter vertragen offene Pins. Jeder offene Pin bekommt
+# Shift Reg-8 einzeln, auch mit offenen Eingaengen; Hex Keyboard/Hex Display mit offenem Pin ebenso, 2026-12-10 mit
+# offenem STB). Einfache Gatter vertragen offene Pins. Jeder offene Pin bekommt
 # daher einen Stummel mit Namen <Bauteil>_<Pin>; ein offener Eingang bleibt ohne Quelle und wird von lw-check gemeldet.
 for my $id (grep { $dev{$_}{new} } @order) {
-  my $d = $dev{$id}; next if $d->{tname} =~ /^(N?AND|N?OR|XN?OR|NOT|Buffer|Binary|Hex|Clock|\+5V|Ground|Breakout|Port)/;
+  my $d = $dev{$id}; next if $d->{tname} =~ /^(N?AND|N?OR|XN?OR|NOT|Buffer|Binary|Clock|\+5V|Ground|Breakout|Port)/;
   my $t = LWcct::type_of($m, $d) or next;
   for my $i (1 .. @{ $t->{pins} }) {
     my $p = $t->{pins}[$i - 1]; next if $p2n{"$id.$i"};

@@ -1,0 +1,32 @@
+# 4-Bit-Ripple-Carry-Addierer von Grund auf (Startdatei perl/Leer.cct, Bauteile aus den LogicWorks-Bibliotheken)
+gate KA Hex Keyboard Q0=a0 Q1=a1 Q2=a2 Q3=a3
+gate KB Hex Keyboard Q0=b0 Q1=b1 Q2=b2 Q3=b3
+gate CI Binary Switch Q0=c0
+# Volladdierer 0: s0 = a0 xor b0 xor c0, c1 = a0 b0 + (a0 xor b0) c0
+gate X0a XOR-2 INA=a0 INB=b0 OUT=p0
+gate X0b XOR-2 INA=p0 INB=c0 OUT=s0
+gate A0a AND-2 INA=a0 INB=b0 OUT=g0
+gate A0b AND-2 INA=p0 INB=c0 OUT=t0
+gate O0 OR-2 INA=g0 INB=t0 OUT=c1
+# Volladdierer 1: s1 = a1 xor b1 xor c1, c2 = a1 b1 + (a1 xor b1) c1
+gate X1a XOR-2 INA=a1 INB=b1 OUT=p1
+gate X1b XOR-2 INA=p1 INB=c1 OUT=s1
+gate A1a AND-2 INA=a1 INB=b1 OUT=g1
+gate A1b AND-2 INA=p1 INB=c1 OUT=t1
+gate O1 OR-2 INA=g1 INB=t1 OUT=c2
+# Volladdierer 2: s2 = a2 xor b2 xor c2, c3 = a2 b2 + (a2 xor b2) c2
+gate X2a XOR-2 INA=a2 INB=b2 OUT=p2
+gate X2b XOR-2 INA=p2 INB=c2 OUT=s2
+gate A2a AND-2 INA=a2 INB=b2 OUT=g2
+gate A2b AND-2 INA=p2 INB=c2 OUT=t2
+gate O2 OR-2 INA=g2 INB=t2 OUT=c3
+# Volladdierer 3: s3 = a3 xor b3 xor c3, c4 = a3 b3 + (a3 xor b3) c3
+gate X3a XOR-2 INA=a3 INB=b3 OUT=p3
+gate X3b XOR-2 INA=p3 INB=c3 OUT=s3
+gate A3a AND-2 INA=a3 INB=b3 OUT=g3
+gate A3b AND-2 INA=p3 INB=c3 OUT=t3
+gate O3 OR-2 INA=g3 INB=t3 OUT=c4
+gate DS Hex Display D0=s0 D1=s1 D2=s2 D3=s3
+gate CO Binary Probe D0=c4
+anordnen @0,0
+wire alle

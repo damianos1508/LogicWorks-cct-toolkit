@@ -230,7 +230,7 @@ wire anbinden alle
 | Befehl | Wirkung |
 |---|---|
 | `delete #3 #E..#1D G7` | Bauteile entfernen: per `#id`, Bereich oder Name |
-| `delete alle` | alle Bauteile entfernen, zum Beispiel um eine Datei als leere Hülle zu nutzen |
+| `delete alle` | alle Bauteile entfernen, zum Beispiel um eine Datei als leere Hülle zu nutzen (fertig leer: `perl/Leer.cct`) |
 | `disconnect #1.A0` | Pin aus seinem Netz lösen |
 | `place G40 NAND-2 @2100,3000` | Bauteil einfügen. Ohne `@x,y` kommt es ins Raster. |
 | `connect U #12.OUT G9.INA` | Pins ins Netz *U* legen |

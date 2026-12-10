@@ -1,5 +1,5 @@
 # Tests der Perl-Werkzeuge, nur mit den Beispieldateien dieses Repos.  Aufruf: perl perl/t/werkzeuge.t (auch in mvn test)
-use strict; use warnings; use Test::More; use FindBin; use File::Temp qw(tempdir);
+use strict; use warnings; use Test::More; use FindBin; use File::Temp qw(tempdir); use lib "$FindBin::Bin/.."; use LWlib;
 my $P = "$FindBin::Bin/..";                       # perl/
 my $R = "$P/../src/test/resources";
 my $tmp = tempdir(CLEANUP => 1);
@@ -153,11 +153,28 @@ is $rc, 0, 'lw-prom --replace' or diag $out;
 passes(put("$tmp/prom2.lwt", "schaltung prom_neu.cct\n$kopf" . "a=0 b=0 -> S=1 C=1\na=1 b=0 -> S=0 C=1\na=0 b=1 -> S=1 C=0\na=1 b=1 -> S=0 C=0\n"),
        "$tmp/prom_neu.cct", '... neuer Inhalt wird gelesen');
 
-# PowerShell-Skripte: nur Syntax (sie brauchen LogicWorks)
-SKIP: { my $ps = `powershell -NoProfile -Command "1" 2>&1`; skip 'keine PowerShell', 3 unless ($ps // '') =~ /^1/;
+# lw-build: Hex-Tastatur und Hex-Anzeige mit offenem Pin bringen LogicWorks beim Laden zum Absturz -> automatisch anschliessen
+SKIP: { skip 'LogicWorks-Bibliotheken fehlen', 6 unless -d $LWlib::LIBDIRS[0];
+put("$tmp/hex.txt", "delete alle\ngate KA Hex Keyboard Q0=k0 Q1=k1 Q2=k2 Q3=k3\ngate DS Hex Display D0=k0 D1=k1 D2=k2\n");
+($rc, $out) = lw("$P/lw-build.pl", "$tmp/ha_typ.cct", "$tmp/hex.txt", "$tmp/hex.cct");
+like $out, qr/KA_STB angeschlossen/, 'lw-build schliesst den offenen STB-Ausgang an' or diag $out;
+like $out, qr/DS_D3 angeschlossen/, '... und den offenen Anzeige-Eingang';
+like +(lw("$P/lw-check.pl", "$tmp/hex.cct"))[1], qr/DS_D3/, '... der offene Eingang bleibt fuer lw-check sichtbar';
+# von Grund auf: 4-Bit-Addierer aus perl/Leer.cct, verdrahtet, alle 512 Faelle
+($rc, $out) = lw("$P/lw-build.pl", "$P/Leer.cct", "$FindBin::Bin/addierer4.txt", "$tmp/Addierer4.cct");
+is $rc, 0, 'Addierer4 aus Leer.cct gebaut' or diag $out;
+like +(lw("$P/lw-funk.pl", "$tmp/Addierer4.cct"))[1], qr/Summe: 0 Netze per Namen/, '... alles als Leitungen';
+passes("$FindBin::Bin/addierer4.lwt", "$tmp/Addierer4.cct", '... rechnet alle 512 Faelle richtig');
+}
+
+# PowerShell-Skripte: Syntax; lw-open-check meldet eine fehlende Datei als FEHLER, ohne LogicWorks zu starten
+SKIP: { my $ps = `powershell -NoProfile -Command "1" 2>&1`; skip 'keine PowerShell', 4 unless ($ps // '') =~ /^1/;
   for my $f (qw(lw-shot.ps1 lw-click.ps1 lw-open-check.ps1)) {
     (my $w = "$P/$f") =~ s{^/([a-z])/}{$1:/}i;
-    my (undef, $e) = lw_ps($w); is $e =~ s/\s+//gr, q(0), "$f: Syntax ok"; } }
+    my (undef, $e) = lw_ps($w); is $e =~ s/\s+//gr, q(0), "$f: Syntax ok"; }
+  (my $oc = "$P/lw-open-check.ps1") =~ s{^/([a-z])/}{$1:/}i;
+  like `powershell -NoProfile -ExecutionPolicy Bypass -File "$oc" -File "C:/gibt/es/nicht.cct" 2>&1`, qr/^FEHLER .*nicht gefunden/m,
+    'lw-open-check: fehlende Datei ist FEHLER'; }
 # Syntaxpruefung ueber eine eigene .ps1, damit keine Shell die $-Zeichen anfasst
 sub lw_ps { my $chk = put("$tmp/syntax.ps1", q{param($f) $e = $null; [void][System.Management.Automation.Language.Parser]::ParseFile($f, [ref]$null, [ref]$e); $e.Count});
   my $o = `powershell -NoProfile -ExecutionPolicy Bypass -File "$chk" "$_[0]" 2>&1`; ($?, $o) }

@@ -1,0 +1,61 @@
+# Hinweise für KI-Assistenten (Claude Code u. a.)
+
+Dieses Repo liest, prüft, simuliert und erzeugt Schaltungen für **LogicWorks 4** (`.cct`). Vor dem ersten Bau lesen:
+[perl/README.md](perl/README.md) (Werkzeuge, Bauplan-Befehle, Testdateien) und [docs/LOGICWORKS.md](docs/LOGICWORKS.md)
+(was beim Öffnen in LogicWorks abstürzt und warum).
+
+## Eine Schaltung bauen
+
+Alle Befehle laufen im Hauptordner dieses Repos. Fehlt `target/lwcct.jar`: `mvn -q package -DskipTests`.
+
+1. **Spezifikation klären:** Eingänge, Ausgänge, Bedienelemente (Hex Keyboard, Binary Switch, Anzeige, Lampe) oder
+   Ports, wenn die Schaltung später ein Baustein werden soll.
+2. **Bauplan schreiben**, als Textdatei oder erzeugt von einem kleinen Skript. Vorbild: `perl/t/addierer4.txt`
+   (4-Bit-Addierer von Grund auf).
+   - Start ist die leere Datei `perl/Leer.cct`. Bauteile kommen aus den LogicWorks-Bibliotheken, dafür muss
+     LogicWorks installiert sein.
+   - Jeden Pin anschließen. Unbenutzte Gatter-Eingänge an +5V oder Ground.
+   - Hilfsnetze eindeutig benennen.
+   - Am Ende `anordnen @0,0`, dann `wire alle`. Wurden Pins an schon gezeichnete Netze gehängt, auch `wire anbinden alle`.
+3. **Bauen und fertig machen.** Kein Werkzeug überschreibt seine Eingabe, deshalb über Zwischennamen:
+   ```
+   perl perl/lw-build.pl perl/Leer.cct plan.txt S_roh.cct
+   perl perl/lw-blatt.pl S_roh.cct S_blatt.cct
+   perl perl/lw-pegel.pl S_blatt.cct Schaltung.cct --time 100 --set "SCHALTER=0@0"
+   ```
+   - Hinweise wie „offener Ausgang KA_STB angeschlossen“ sind normal: Solche Stummel verhindern Abstürze in
+     LogicWorks und bleiben ungezeichnet.
+   - `lw-blatt` passt das Zeichenblatt an.
+   - `lw-pegel` speichert einen Anfangszustand. Sonst liefern nie umgelegte Schalter in LogicWorks Z, siehe
+     docs/LOGICWORKS.md. `--set` nimmt Bauteilnamen von Schaltern und Hex-Tastaturen. `--time`: lang genug, dass
+     alle Gatter durchgerechnet sind (100 reicht für Schaltnetze; mit Takt mindestens eine Periode). Die Meldung
+     „unbekannt (X), nicht gespeichert“ für Stummel ist normal.
+4. **Prüfen**, immer die fertige Datei, jedes muss ohne Befund sein:
+   - `perl perl/lw-check.pl Schaltung.cct --all` (Verdrahtung)
+   - `java -jar target/lwcct.jar check Schaltung.cct` (Leitungsenden am Pin)
+   - `perl perl/lw-funk.pl Schaltung.cct` (nichts nur per Namen verbunden; Bus-Signale über Breakouts sind erlaubt)
+5. **Testen:** eine `.lwt`-Testdatei schreiben, Vorbild `perl/t/addierer4.lwt`.
+   - Die Zeile `schaltung` auf die eigene Datei setzen (Pfad relativ zur `.lwt`).
+   - Kombinatorisch möglichst alle Eingangsfälle, bei vielen Fällen die Tabelle mit einem kleinen Skript erzeugen.
+   - **Sollwerte aus der Spezifikation berechnen**, nie aus der Simulation abschreiben.
+   - `perl perl/lw-test.pl test.lwt` muss `ERGEBNIS: N/N` melden.
+6. **Gegenprobe:** eine Kopie des Bauplans mit einem absichtlichen Fehler bauen (eine Zeile ändern, z. B. einen
+   Gatter-Eingang an ein anderes Netz). Derselbe Test muss ihn finden: `lw-test test.lwt --circuit fehler.cct` meldet
+   `<<< FEHLER` und endet mit Exit-Code 1.
+7. **In LogicWorks öffnen**, wenn LogicWorks installiert ist (Windows):
+   `powershell -ExecutionPolicy Bypass -File perl/lw-open-check.ps1 -File C:\voller\Pfad\Schaltung.cct`
+   muss `OK` und den Dateinamen im Titel melden. Nur diese Prüfung findet Abstürze beim Laden.
+8. **Dem Nutzer sagen**, was offen ist: was nur simuliert und nicht in LogicWorks geklickt wurde, und Annahmen
+   zur Spezifikation (z. B. was eine Lampe bei Subtraktion bedeutet).
+
+Regeln:
+- `.cct`-Dateien nie von Hand oder mit Texteditoren ändern, nur mit den Werkzeugen. Die Dateien sind binär.
+- Eingabedateien werden nicht überschrieben. Eine Datei, die gerade in LogicWorks offen ist, nicht überschreiben.
+- Alle Verbindungen als gezeichnete Leitungen, nicht nur über Netznamen.
+
+## Am Repo selbst arbeiten
+
+- Testgetrieben: erst ein Test, der rot ist, dann der Code.
+- `mvn test` prüft die Java-Bibliothek, die Perl-Werkzeuge (`perl/t/werkzeuge.t`) und dass Perl- und Java-Parser
+  dieselbe Netzliste lesen. Mit `-Dlwcct.corpus=ORDNER` zusätzlich jede `.cct` eines Ordners.
+- Keine privaten Pfade, Namen oder Schaltungen in dieses Repo.

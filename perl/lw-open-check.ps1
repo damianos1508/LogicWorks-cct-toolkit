@@ -2,6 +2,7 @@
 #   powershell -ExecutionPolicy Bypass -File lw-open-check.ps1 -File X.cct [-Wait 6]
 # Ausgabe: "OK <Titel>" oder "FEHLER <Dialogtext>". Das eigene Fenster wird danach geschlossen (ohne Speichern).
 param([Parameter(Mandatory)][string]$File, [int]$Wait = 6)
+if (-not (Test-Path -LiteralPath $File)) { "FEHLER Datei nicht gefunden: $File"; exit 1 }   # sonst oeffnet LogicWorks ein leeres Fenster und es kaeme OK
 Add-Type @'
 using System; using System.Runtime.InteropServices; using System.Text; using System.Collections.Generic;
 public static class LwOC {
