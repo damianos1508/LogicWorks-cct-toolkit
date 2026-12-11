@@ -49,8 +49,8 @@ class SymbolTest {
         Cct c = Fixtures.load("Halbaddierer.cct");
         String svg = Pict.toSvg(c.types().get("1 1"));
         assertNotNull(svg);
-        // back edge of the AND body: PICT shortLine (v203,h130) dv 24 -> type coordinates (0,0)-(0,336)
-        assertTrue(svg.contains("<line x1=\"0\" y1=\"0\" x2=\"0\" y2=\"336\"/>"), svg);
+        // back edge of the AND body: PICT shortLine (v203,h130) dv 24, picture frame top v200 -> type coordinates (0,42)-(0,378)
+        assertTrue(svg.contains("<line x1=\"0\" y1=\"42\" x2=\"0\" y2=\"378\""), svg);
         assertTrue(svg.contains("<path"), svg);   // the rounded front: arcs
     }
 

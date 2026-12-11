@@ -35,10 +35,11 @@ final class Pict {
         return new int[] {u16(b, 4) * SCALE - o[0], u16(b, 2) * SCALE - o[1], u16(b, 8) * SCALE - o[0], u16(b, 6) * SCALE - o[1]};
     }
 
-    /** Type origin: the frame record (\x9B left top right bottom), else the picture's own frame. */
+    /**
+     * Type origin: the picture's own frame, which LogicWorks puts at the top left of the part box. The type's (\x9B)
+     * record is only the gate body (without blank rows and pin lines): taking it put AND/OR/XOR 42..56 units too high.
+     */
     private static int[] origin(Cct.Type t, String b) {
-        Node f = t.node().kid('\u009B');
-        if (f != null && f.ints().length >= 2) return new int[] {f.ints()[0], f.ints()[1]};
         return new int[] {u16(b, 4) * SCALE, u16(b, 2) * SCALE};
     }
 
@@ -242,14 +243,15 @@ final class Pict {
     }
 
     private void line(int h1, int v1, int h2, int v2) {
-        out.append(String.format("<line x1=\"%d\" y1=\"%d\" x2=\"%d\" y2=\"%d\"%s/>", x(h1), y(v1), x(h2), y(v2),
+        // square caps: a QuickDraw line covers its end pixels too
+        out.append(String.format("<line x1=\"%d\" y1=\"%d\" x2=\"%d\" y2=\"%d\" stroke-linecap=\"square\"%s/>", x(h1), y(v1), x(h2), y(v2),
                 penWhite ? " stroke=\"#fff\"" : ""));
     }
 
     private void shape(int op) {
         String st = style(op & 7);
         if (st == null) return;
-        int[] r = lastRect;
+        int[] r = framed(op & 7);
         int w = r[2] - r[0], h = r[3] - r[1];
         if ((op & 0xF0) == 0x50)
             out.append(String.format("<ellipse cx=\"%d\" cy=\"%d\" rx=\"%d\" ry=\"%d\"%s/>", r[0] + w / 2, r[1] + h / 2, w / 2, h / 2, st));
@@ -262,13 +264,22 @@ final class Pict {
     private void arc(int verb, int start, int extent) {
         String st = style(verb);
         if (st == null) return;
-        int[] r = lastRect;
+        int[] r = framed(verb);
         double cx = (r[0] + r[2]) / 2.0, cy = (r[1] + r[3]) / 2.0, rx = (r[2] - r[0]) / 2.0, ry = (r[3] - r[1]) / 2.0;
         double a0 = Math.toRadians(start), a1 = Math.toRadians(start + extent);
         String p0 = pt(cx + rx * Math.sin(a0), cy - ry * Math.cos(a0)), p1 = pt(cx + rx * Math.sin(a1), cy - ry * Math.cos(a1));
         String a = "A" + pt(rx, ry) + " 0 " + (Math.abs(extent) > 180 ? 1 : 0) + " " + (extent > 0 ? 1 : 0) + " " + p1;
         out.append("<path d=\"").append(verb == 0 ? "M" + p0 + " " + a : "M" + pt(cx, cy) + " L" + p0 + " " + a + " Z")
                 .append('"').append(st).append("/>");
+    }
+
+    /**
+     * A QuickDraw frame stays inside its rectangle while a line hangs right and down of its points; relative to the
+     * lines the frame's centre line is therefore one pen pixel shorter to the right and bottom.
+     */
+    private int[] framed(int verb) {
+        int[] r = lastRect;
+        return verb == 0 ? new int[] {r[0], r[1], r[2] - SCALE, r[3] - SCALE} : r;
     }
 
     private static String pt(double x, double y) {

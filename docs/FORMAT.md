@@ -83,7 +83,7 @@ Beispiel (AND-2 aus `Halbaddierer.cct`, Bild gekürzt):
 | `U g i` | **Typschlüssel**. Bauteile verweisen mit `(X g i)` darauf. Gruppe ist für Bibliotheksteile frei wählbar (nur eindeutig), **Unterschaltungen müssen Gruppe 48 haben**, sonst simuliert LogicWorks sie nicht. **[geprüft]** |
 | `j` | Name, rechts evtl. mit Leerzeichen aufgefüllt. Fehlt bei den namenlosen Gattern der 74181-Innenschaltung (7400DEVS): Gruppe 1 = AND, 2 = NAND. **[geprüft]** |
 | `c(r PICT)` | Symbol als QuickDraw-v1-PICT, 1 PICT-Pixel = 14 Einheiten (siehe 3.4). |
-| `\x9B` | Rahmen des Symbols (links oben rechts unten, absolut in PICT-Einheiten×14). Seine linke obere Ecke ist der Ursprung der Typ-Koordinaten: Pin-`W` wird davon aus gemessen. **[Test]** |
+| `\x9B` | Kasten des Gatterkörpers (links oben rechts unten, absolut in PICT-Einheiten×14), ohne leere Zeilen und Pin-Striche am Rand des Bildes; bei AND-2 42 Einheiten unter dem Bildrand, bei XOR-2 28 rechts und 56 unter ihm. Für Zeichnen und Pins **nicht** der Ursprung (siehe 3.4). **[Test]** |
 | `(\x83(\x85(g "Name))(G..)(g "Wert))` | Attribut mit Namen inline (LibPath, LibName, TestVectors.Dev, …). |
 | `9 n nIn nOut` | Pinliste; danach je Pin ein `7`-Record. |
 | `e(r ..)` | Daten eines Wizard-PROM/RAM, siehe 3.2. |
@@ -149,12 +149,16 @@ werden über Instanzen hinweg wiederverwendet. **[geprüft]**
 ### 3.4 Symbol (PICT)
 
 `(c(r …))` ist ein QuickDraw-PICT Version 1: Größenwort, picFrame (oben links unten rechts), `11 01`, dann
-Opcodes mit 1 Byte bis `FF`. Typ-Koordinate = PICT-Pixel × 14 − linke obere Ecke von `\x9B`. **[Test]**
+Opcodes mit 1 Byte bis `FF`. Typ-Koordinate = PICT-Pixel × 14 − linke obere Ecke des PICT-Rahmens: LogicWorks legt das Bild mit seinem Rahmen in den Kasten ab `W`. Dann sitzt die Spitze jedes Gatters auf Pin OUT und die Pin-Striche im Bild auf den Pins (`SvgExportTest.gateTipSitsOnOutputPin`); mit `\x9B` als Ursprung saßen AND/OR/XOR 42–56 Einheiten zu hoch. **[Test]**
 Vorkommende Opcodes: Linien `20–23`, Rechteck/Oval `30–5C`, Bögen `60–6C` (Winkel 0 = 12 Uhr, im
 Uhrzeigersinn), Polygone `70–7C`, Text `28–2B`, Stift/Füllmuster `09`/`0A`, Fonts `03 04 0D 2C 2E`,
 Kommentare `A0`/`A1`. LogicWorks-eigenheiten:
 
 - Gatter werden erst mit **weißem Stiftmuster** (`09 00…00`) per `61 paintArc` ausgefüllt, dann umrandet.
+- Pixelmodell von QuickDraw (Stift 1×1): Eine Linie färbt die Pixel rechts unter ihren Punkten, auch das Endpixel;
+  ein Rahmen (Rechteck, Oval, Bogen) bleibt innerhalb seines Rechtecks. Im SVG: Linien mit eckigen Enden, Mittellinie
+  eines Rahmens rechts und unten ein Pixel (14) kürzer. Sonst endet der Bogen des UND eine Stufe unter der Grundlinie.
+  **[Test]**
 - Pin- und Titeltexte von Unterschaltungs-Symbolen stehen in Langkommentaren `A1 0F9B`: `"LOGK"`, v, h,
   Ausrichtung (0/1 links, 2 Mitte, 3 rechts), Flags, Länge, Text. `0F9C–0F9F` tragen Font und Farben.
 - Das Längenwort von `2C` (Fontname) ist manchmal falsch (Hex Keyboard: 10 für „Arial“, also 8 Byte);
