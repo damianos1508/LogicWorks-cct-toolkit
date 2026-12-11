@@ -65,6 +65,37 @@ class SvgExportTest {
         assertTrue(svg.contains(">carry<"));
     }
 
+    static Element text(Document d, String content) {
+        NodeList ts = d.getElementsByTagName("text");
+        for (int i = 0; i < ts.getLength(); i++) if (ts.item(i).getTextContent().equals(content)) return (Element) ts.item(i);
+        throw new AssertionError("kein Text " + content);
+    }
+
+    @Test
+    void portNamesSitWhereLogicWorksPutsThem() throws Exception {
+        // Halbaddierer.cct: Port In "a" (\x91 5, W -658 -2B5) = rechtsbuendig links vom Port, Port Out "sum" (IA, \x91 3) linksbuendig rechts davon
+        Cct c = Fixtures.load("Halbaddierer.cct");
+        Document d = xml(SvgExport.toSvg(c, c.top()));
+        Element a = text(d, "a"), sum = text(d, "sum");
+        assertEquals("-1624", a.getAttribute("x"));
+        assertEquals("-693", a.getAttribute("y"));
+        assertEquals("end", a.getAttribute("text-anchor"));
+        assertEquals("central", a.getAttribute("dominant-baseline"));
+        assertNotEquals("end", sum.getAttribute("text-anchor"));
+        assertEquals("central", sum.getAttribute("dominant-baseline"));
+    }
+
+    @Test
+    void symbolTextLikeLogicWorks() throws Exception {
+        // Unterschaltungs-Symbol: Pin-Namen mittig auf Pin-Hoehe, Titel fett mit der Oberkante am Rahmen
+        Cct c = Fixtures.load("Volladdierer.cct");
+        Document d = xml(SvgExport.toSvg(c, c.top()));
+        assertEquals("central", text(d, "carry").getAttribute("dominant-baseline"));
+        Element title = text(d, "HalbAddierer");
+        assertEquals("bold", title.getAttribute("font-weight"));
+        assertEquals("text-before-edge", title.getAttribute("dominant-baseline"));
+    }
+
     @Test
     void viewBoxCoversDrawing() throws Exception {
         Cct c = Fixtures.load("Halbaddierer.cct");

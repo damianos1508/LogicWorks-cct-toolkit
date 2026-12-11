@@ -192,7 +192,12 @@ Bauteil 3, Typ `3E 1` (Port In), Name „a" mit Beschriftung bei (−658, −2B5
   (Bild 224×154 → Box 280×210) mit `IA` bei W (2660, −1330): Pin (210, 70) → (2660+280−210, −1330+70).
   Geprüft an jedem Stummel des Korpus (`SymbolTest`, Codes 0 1 2 8 9 A B) **[Test]**; `Cct.placement` liefert
   die Matrix. Ältere Fassungen von lw-build spiegelten Teile mit nur einem Pin um 210 falsch; solche Dateien findet `check`.
-- **Name**: Attribut mit `G151106` (sichtbar) bzw. `G141106` (versteckt).
+- **Name**: Attribut mit `G151106` (sichtbar) bzw. `G141106` (versteckt). `(W lx ly)` ist der Anker der Beschriftung
+  in Blattkoordinaten, `\x91` die Ausrichtung: Bit 0 = senkrecht mittig, 2 = linksbündig, 4 = rechtsbündig, beide =
+  zentriert. LogicWorks speichert Port In mit `5` links vom Symbol, Port Out (`IA`) mit `3` rechts davon.
+  **[geprüft]** am Bildschirm, `SvgExportTest`
+- **Symboltexte** (PICT-Kommentar „LOGK“): Pin-Namen sitzen senkrecht mittig auf `v`, der zentrierte Titel (Ausrichtung 2)
+  hängt mit der Oberkante an `v` und ist fett (TxFace `04 01`). **[geprüft]** am Bildschirm (HalbAddierer)
 - **Instanzkopie** `E(G20000)` in Instanzen von Unterschaltungen: LogicWorks simuliert eine Instanz nur, wenn sie
   diese Kopie hat. Dateien, die LogicWorks neu gespeichert hat, haben die Innenschaltung manchmal **nur** hier.
   Einträge darin ohne `W` (`(<id (>(Y id pin)(T2)))`) sind Zustandsrecords, keine Bauteile. **[geprüft]**

@@ -48,7 +48,7 @@ public final class SvgExport {
                     y0 = Math.min(y0, y);
                 }
                 symbols.append(String.format("<g transform=\"matrix(%d %d %d %d %d %d)\">%s</g>%n", m[0], m[1], m[2], m[3], m[4], m[5], symbol));
-                if (d.name() != null) text(labels, x0, y0 - 40, d.name(), "name");
+                if (d.name() != null && !storedName(labels, d)) text(labels, x0, y0 - 40, d.name(), "name");
                 continue;
             }
             List<int[]> pts = bodies.getOrDefault(d.id(), new ArrayList<>());
@@ -65,7 +65,7 @@ public final class SvgExport {
             ext.add(x1, y1);
             boxes.append(String.format("<rect x=\"%d\" y=\"%d\" width=\"%d\" height=\"%d\"/>%n", x0, y0, x1 - x0, y1 - y0));
             String type = t == null ? "?" + d.typeKey() : t.name();
-            text(labels, x0, y0 - 40, d.name() != null ? d.name() : type, "name");
+            if (d.name() == null || !storedName(labels, d)) text(labels, x0, y0 - 40, d.name() != null ? d.name() : type, "name");
             if (d.name() != null) text(labels, (x0 + x1) / 2, (y0 + y1) / 2, type, "type");
         }
 
@@ -79,7 +79,7 @@ public final class SvgExport {
                 + "<g class=\"symbols\" stroke=\"#000\" stroke-width=\"14\" fill=\"none\" font-family=\"Arial\">\n" + symbols + "</g>\n"
                 + "<g class=\"devices\" stroke=\"#000\" stroke-width=\"16\" fill=\"#f4f4f4\">\n" + boxes + "</g>\n"
                 + "<g class=\"dots\" fill=\"#c00\">\n" + dots + "</g>\n"
-                + "<g class=\"labels\" font-family=\"Arial\" font-size=\"150\" fill=\"#606\">\n" + labels + "</g>\n"
+                + "<g class=\"labels\" font-family=\"Arial\" font-size=\"126\" fill=\"#d0d\">\n" + labels + "</g>\n"
                 + "</svg>\n";
     }
 
@@ -92,6 +92,26 @@ public final class SvgExport {
         bodies.computeIfAbsent(a.device(), k -> new ArrayList<>())
                 .add(bodyAt2 ? new int[] {s.x2(), s.y2()} : new int[] {s.x1(), s.y1()});
         if (a.label() != null) text(labels, bodyAt2 ? s.x1() : s.x2(), (bodyAt2 ? s.y1() : s.y2()) - 20, a.label(), "signal");
+    }
+
+    /**
+     * Device name where LogicWorks draws it: {@code (\x83(G151106)(\x82..(^(\x91 f)(W x y)))(g "Name))}, f bit 0 = centred
+     * vertically, 2 = left-aligned, 4 = right-aligned, both = centred. False if the file stores no position.
+     */
+    private static boolean storedName(StringBuilder labels, Cct.Device d) {
+        for (Node a : d.node().kids('\u0083')) {
+            Node g = a.kid('G'), m = a.kid('\u0082');
+            Node p = m == null ? null : m.kid('^');
+            if (g == null || !g.atoms().equals("151106") || p == null || p.kid('W') == null || p.kid('\u0091') == null) continue;
+            int[] w = p.kid('W').ints();
+            int f = Node.hex(p.kid('\u0091').atoms());
+            String anchor = (f & 6) == 6 ? "middle" : (f & 4) != 0 ? "end" : "start";
+            labels.append(String.format("<text class=\"name\" x=\"%d\" y=\"%d\"%s%s>%s</text>%n", w[0], w[1],
+                    anchor.equals("start") ? "" : " text-anchor=\"" + anchor + "\"",
+                    (f & 1) != 0 ? " dominant-baseline=\"central\"" : "", escape(d.name())));
+            return true;
+        }
+        return false;
     }
 
     private static void line(StringBuilder sb, Cct.Segment s, Extent ext) {

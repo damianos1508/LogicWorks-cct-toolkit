@@ -11,7 +11,7 @@ final class Pict {
     private final String s;
     private final int ox, oy;
     private int pos, penH, penV, fontSize = 9;
-    private boolean fillWhite = true, penWhite;   // pattern all zero = white: LogicWorks paints white with it
+    private boolean fillWhite = true, penWhite, bold;   // pattern all zero = white: LogicWorks paints white with it
     private int[] lastRect, lastPoly;
     private int ovW, ovH;
     private final StringBuilder out = new StringBuilder();
@@ -120,7 +120,7 @@ final class Pict {
             case 0x09 -> penWhite = white();
             case 0x0A -> fillWhite = white();
             case 0x03, 0x05, 0x08, 0x15, 0x16 -> pos += 2;
-            case 0x04 -> pos += 1;
+            case 0x04 -> bold = (u8() & 1) != 0;   // TxFace, bit 0 = bold (title of subcircuit symbols)
             case 0x06, 0x07, 0x0C, 0x0E, 0x0F -> pos += 4;
             case 0x0B -> {
                 ovH = s16() * SCALE;
@@ -214,7 +214,8 @@ final class Pict {
         int v = s16(), h = s16(), align = u16();
         pos += 2;
         String text = str(u16());
-        text(x(h), y(v), align == 3 ? "end" : align == 2 ? "middle" : "start", text);
+        // LogicWorks centres pin names on v; the centred title hangs below v (checked on screen, HalbAddierer symbol)
+        text(x(h), y(v), align == 3 ? "end" : align == 2 ? "middle" : "start", align == 2 ? "text-before-edge" : "central", text);
     }
 
     private String str(int n) {
@@ -283,7 +284,12 @@ final class Pict {
     }
 
     private void text(int x, int y, String anchor, String t) {
-        out.append(String.format("<text x=\"%d\" y=\"%d\" font-size=\"%d\" fill=\"#000\" stroke=\"none\"%s>%s</text>", x, y, fontSize * SCALE,
-                anchor.equals("start") ? "" : " text-anchor=\"" + anchor + "\"", SvgExport.escape(t)));
+        text(x, y, anchor, null, t);
+    }
+
+    private void text(int x, int y, String anchor, String baseline, String t) {
+        out.append(String.format("<text x=\"%d\" y=\"%d\" font-size=\"%d\" fill=\"#000\" stroke=\"none\"%s%s%s>%s</text>", x, y, fontSize * SCALE,
+                anchor.equals("start") ? "" : " text-anchor=\"" + anchor + "\"",
+                baseline == null ? "" : " dominant-baseline=\"" + baseline + "\"", bold ? " font-weight=\"bold\"" : "", SvgExport.escape(t)));
     }
 }
