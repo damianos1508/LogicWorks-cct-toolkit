@@ -19,12 +19,32 @@ class SymbolTest {
         return RoundTripTest.files().filter(p -> p.toString().toLowerCase().endsWith(".cct"));
     }
 
-    /**
-     * Corpus files whose stubs are known to be off (path ends with): one marked broken by its owner, one handed in
-     * before lw-baustein matched port variants by pin position and kept unchanged on purpose.
-     */
-    static final List<String> KNOWN_BAD = List.of("eigene_defekt.cct", "eigene_abgabe.cct",
-            "Volladdierer_Port_versetzt.cct");   // fixture: broken on purpose for CheckTest
+    /** Name of the optional exception list in the corpus folder: one path ending per line, # starts a comment. */
+    static final String EXCEPTIONS = "lwcct-ausnahmen.txt";
+
+    /** Files whose stubs are known to be off (path ends with): the fixture broken on purpose, plus the corpus's own list. */
+    static final List<String> KNOWN_BAD = knownBad();
+
+    static List<String> knownBad() {
+        List<String> r = new ArrayList<>(List.of("Volladdierer_Port_versetzt.cct"));   // fixture for CheckTest
+        if (RoundTripTest.CORPUS != null) r.addAll(readExceptions(Path.of(RoundTripTest.CORPUS, EXCEPTIONS)));
+        return r;
+    }
+
+    static List<String> readExceptions(Path f) {
+        if (!Files.isRegularFile(f)) return List.of();
+        try (Stream<String> lines = Files.lines(f)) {
+            return lines.map(l -> l.replaceAll("#.*", "").trim()).filter(l -> !l.isEmpty()).toList();
+        } catch (IOException e) { throw new java.io.UncheckedIOException(e); }
+    }
+
+    @Test
+    void exceptionListIgnoresCommentsAndBlankLines(@org.junit.jupiter.api.io.TempDir Path dir) throws IOException {
+        Path f = dir.resolve(EXCEPTIONS);
+        Files.writeString(f, "# Grund\nordner/a.cct   # kaputt markiert\n\n  b.cct\n");
+        assertEquals(List.of("ordner/a.cct", "b.cct"), readExceptions(f));
+        assertEquals(List.of(), readExceptions(dir.resolve("fehlt.txt")));
+    }
 
     @Test
     void placementOfMirroredPort() {
