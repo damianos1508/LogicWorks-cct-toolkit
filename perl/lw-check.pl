@@ -60,7 +60,7 @@ for my $c (@{ $m->{circuits} }) {
     }
   }
   # Ein Signal darf nur einen Weg haben: nicht auf zwei Bussen und keine Leitung von Breakout zu Breakout (gleicher oder
-  # anderer Bus). Gesehen 2026-12: CLKD/dut_reset auf zwei Bussen, eine Leitung verband beide Breakouts.
+  # anderer Bus). Gesehen 2026-12: Takt und Reset auf zwei Bussen, eine Leitung verband beide Breakouts.
   my $isbo = sub { my $d = $c->{dev}{ $_[0]{dev} }; $d && $d->{tname} eq 'Breakout' };
   for my $n (@{ $c->{nets} }) {
     my $name = $n->{name} // "N$n->{id}"; my %bus;
