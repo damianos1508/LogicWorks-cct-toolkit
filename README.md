@@ -6,7 +6,7 @@ bytegenau zurückschreiben, nach SVG oder Verilog exportieren. Keine Laufzeit-Ab
 LogicWorks speichert Schaltungen in einem undokumentierten Binärformat. Dieses Projekt hat es nachgebaut
 und beschreibt es vollständig in **[docs/FORMAT.md](docs/FORMAT.md)**. Schritt-für-Schritt-Rezepte stehen in
 **[docs/HOWTO.md](docs/HOWTO.md)**. Was beim Öffnen in LogicWorks abstürzt und warum: **[docs/LOGICWORKS.md](docs/LOGICWORKS.md)**.
-Arbeitsablauf für KI-Assistenten: [CLAUDE.md](CLAUDE.md).
+Arbeitsablauf für KI-Assistenten: [AGENTS.md](AGENTS.md) (`CLAUDE.md` und `GEMINI.md` verweisen darauf).
 
 ## Was es kann
 
@@ -106,7 +106,7 @@ src/test/resources/    kleine Beispielschaltungen als Fixtures
 docs/FORMAT.md         Dateiformat (mit [geprüft]/[Test]/[Annahme] je Aussage)
 docs/HOWTO.md          Rezepte: ansehen, Bild, Simulation, Datei ändern, Tests
 docs/LOGICWORKS.md     Praxiswissen: Abstürze beim Öffnen, Simulator-Eigenheiten, Bauteile
-CLAUDE.md              Arbeitsablauf für KI-Assistenten
+AGENTS.md              Arbeitsablauf für KI-Assistenten (CLAUDE.md, GEMINI.md verweisen darauf)
 perl/                  Perl-Werkzeuge: lw-build, lw-sim, lw-test, lw-baustein, ... (perl/README.md)
 ```
 

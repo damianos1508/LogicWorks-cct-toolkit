@@ -1,4 +1,4 @@
-# Beispiel Baustein, Teil 2: Testschaltung fuer REG8 (setzt den Baustein aus reg8_typ.cct, Ablauf: CLAUDE.md)
+# Beispiel Baustein, Teil 2: Testschaltung fuer REG8 (setzt den Baustein aus reg8_typ.cct, Ablauf: AGENTS.md)
 # SCHREIBEN=1 legt die Tastaturen KH/KL ueber den Treiber TK auf den Datenbus; AH/AL zeigen den Bus.
 gate KH Hex Keyboard Q0=k4 Q1=k5 Q2=k6 Q3=k7
 gate KL Hex Keyboard Q0=k0 Q1=k1 Q2=k2 Q3=k3

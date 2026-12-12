@@ -1,4 +1,4 @@
-# Beispiel Baustein, Teil 1: Innenschaltung des 8-Bit-Registers REG8 mit Bidir-Datenport (Ablauf: CLAUDE.md)
+# Beispiel Baustein, Teil 1: Innenschaltung des 8-Bit-Registers REG8 mit Bidir-Datenport (Ablauf: AGENTS.md)
 # Ports werden die Pins des Bausteins. LADEN=1: steigende CLK-Flanke uebernimmt D. LESEN=1: Register treibt D.
 # EN am Buffer-8 T.S. ist LOW-aktiv (Kreis am Pin), deshalb der Inverter.
 # CLR=1 loescht (asynchron) - noetig, weil Speicher in Bausteinen beim Oeffnen in LogicWorks als X startet.

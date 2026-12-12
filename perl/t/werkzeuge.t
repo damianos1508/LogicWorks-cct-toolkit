@@ -253,7 +253,7 @@ is $rc, 0, 'anordnen mit Port Out: alles gezeichnet' or diag $out;
 put("$tmp/gnd.txt", "gate G Ground GND=x\n");
 ($rc, $out) = lw("$P/lw-build.pl", "$P/Leer.cct", "$tmp/gnd.txt", "$tmp/gnd.cct");
 like $out, qr/Pin GND an Ground unbekannt, Pins: Ground\b/, 'lw-build: unbekannter Pin nennt die gueltigen';
-# Beispiel Baustein (CLAUDE.md): Innenschaltung -> Bus -> Baustein -> Testschaltung -> Bus -> Blatt -> Pegel -> Test
+# Beispiel Baustein (AGENTS.md): Innenschaltung -> Bus -> Baustein -> Testschaltung -> Bus -> Blatt -> Pegel -> Test
 { my $B = "$FindBin::Bin"; my @run = (
     [ "$P/lw-build.pl", "$P/Leer.cct", "$B/reg8_innen.txt", "$tmp/r8_roh.cct" ],
     [ "$P/lw-busbau.pl", "$tmp/r8_roh.cct", "$tmp/r8_innen.cct", '--columns', 2 ],
