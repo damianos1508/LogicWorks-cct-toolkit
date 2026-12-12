@@ -8,7 +8,7 @@ echtem LogicWorks 4 beobachtet. Das Dateiformat steht in [FORMAT.md](FORMAT.md),
 
 | Ursache | Meldung | Abhilfe |
 |---|---|---|
-| Zähler, Register, Schieberegister, PROM, Hex Keyboard oder Hex Display mit offenem Pin (auch einem unbenutzten Ausgang wie `STB`) | „Internal Error, Exception SendUnpackNotifies“ oder „Exception in WinView::OnDraw“ | `lw-build` hängt an jeden offenen Pin solcher Bauteile einen Stummel `<Name>_<Pin>`. Offene Eingänge meldet danach `lw-check`. |
+| Zähler, Register, Schieberegister, PROM, Hex Keyboard oder Hex Display mit offenem Pin (auch einem unbenutzten Ausgang wie `STB`) | „Internal Error, Exception SendUnpackNotifies“ oder „Exception in WinView::OnDraw“ | `lw-build` hängt an jeden offenen Pin solcher Bauteile einen Stummel `<Name>_<Pin>`. Offene Eingänge meldet danach `lw-check`. Ein Hex Keyboard ohne angeschlossenen `STB` setzt `lw-build` gleich als „Hex Keyboard wo/STB“. |
 | Breite Gatter (AND-5, OR-8, NOR-4 …) mit offenem Eingang | „SendUnpackNotifies“ | Unbenutzte Eingänge an +5V bzw. Ground (UND: 1, ODER: 0). |
 | Signalliste eines Busses passt nicht zu seinen Breakouts | „Serious error … code 3027“ | `lw-check` meldet `BUS-INHALT`. Liste aus den Breakouts neu bilden. |
 | Lücken in den Bauteilnummern einer Unterschaltung | „Serious error … code 3217“ | `lw-baustein` nummeriert die Bauteile im Block durch. |
@@ -39,15 +39,20 @@ Fehlerdialogs. Es ist die einzige Prüfung, die solche Abstürze sicher findet. 
 
 ## 3. Bauteile
 
-- **Simulation IO.clf:** Hex Keyboard `Q0..Q3` und `STB` (Ausgänge), Hex Display `D0..D3`, Binary Probe `D0`,
-  Binary Switch `Q0`. Eine Lampe ist eine Binary Probe, ein Schalter ein Binary Switch.
+- **Alle Bauteile mit ihren Pinnamen** listet `perl perl/lw-clf.pl list` (ohne Argument: alle Bibliotheken von
+  LogicWorks), zum Beispiel `perl perl/lw-clf.pl list | grep "^NOT "` → `INA OUT`.
+- **Simulation IO.clf:** Hex Keyboard `Q0..Q3` und `STB` (Ausgänge), Hex Keyboard wo/STB nur `Q0..Q3`,
+  Hex Display `D0..D3`, Binary Probe `D0`, Binary Switch `Q0`. Eine Lampe ist eine Binary Probe, ein Schalter ein
+  Binary Switch.
 - **Simulation Logic.clf:**
   - `Counter-n`: LD low = synchron laden, EN low = zählen, CLR high = asynchron löschen, `UP`, `CO`.
   - `Shift Reg-n`: LD low = parallel laden. Schieben bringt SI nach Q0.
   - D-Flipflop: `R/` und `S/` asynchron, LOW-aktiv. **Ausnahme:** „D Flip Flop n.i. RS“ hat HIGH-aktive S und R,
     obwohl die Pins `S/` und `R/` heißen.
   - Tri-State: `Buffer-4 T.S.` mit `OE/` (LOW-aktiv), `Buffer-1 T.S.` mit `EN/`.
-- Clock: Attribut „20,20“ = Hoch- und Tiefzeit.
+- Clock: Pin `Q0`. Das Attribut „10,10“ ist Hoch- und Tiefzeit. `lw-build` setzt immer 10,10, also Periode 20. In
+  lw-sim beginnt der Takt mit 1, die steigenden Flanken liegen bei 20, 40, 60 … Andere Zeiten in LogicWorks am
+  Bauteil einstellen.
 - Ports: Port In, Port Out und Port Bidir haben je einen Pin `PIN1`, der Port-Name ist der Bauteilname. Es gibt Port In
   und Port Out in zwei Fassungen, mit Pin links oder rechts. `lw-build` wählt mit `gate NAME Typ {Gruppe Nr}` genau eine.
 - Jeder Bibliothekstyp trägt seine Wahrheitstabelle als Attribut `TestVectors.Dev`. Das ist die Referenz für sein
@@ -63,6 +68,15 @@ Fehlerdialogs. Es ist die einzige Prüfung, die solche Abstürze sicher findet. 
   heil.
 - „Bussed signals cannot interconnect“: Eine gezeichnete Leitung, die zwei Bus-Signale berührt, wird nicht verbunden.
   `lw-check` zeigt dann `NUR 1 ANSCHLUSS` oder `KEINE QUELLE`.
+- **Jedes Signal hat genau einen Weg.** Ein Signal gehört auf genau einen Bus, und jedes gezeichnete Leitungsstück
+  hängt an höchstens einem Breakout. Eine Leitung von Breakout zu Breakout, ob am selben oder an einem anderen Bus, ist
+  eine zweite, gleichwertige Verbindung. `lw-check` meldet `BUS-DOPPELT` und `BUS-BRUECKE`. Gesehen in einem
+  Prüfstand, in dem Takt und Reset auf zwei Bussen lagen; dort passten auch die Signallisten der Busse nicht mehr
+  (Fehler 3027 beim Öffnen).
+- **Wann ein Bus:** Ab etwa 8 Signalen, die gemeinsam zwischen Blöcken laufen (Datenwort, Adressen, Steuersignale
+  eines Bausteins), oder wenn `wire alle` lange Leitungsbündel quer über das Blatt legt. Kleine Schaltungen wie
+  Addierer oder Zähler mit wenigen Gattern bleiben ohne Bus. Als Aufbau hat sich ein Kamm-Bus bewährt (`lw-busbau`,
+  Blöcke in Spalten nebeneinander), nicht alle Blöcke untereinander in einer Spalte.
 - Hilfsnetze in Generatoren eindeutig benennen. Gleichnamige Netze aus zwei Blöcken werden sonst verbunden, und
   `lw-check` meldet `MEHRERE QUELLEN`.
 

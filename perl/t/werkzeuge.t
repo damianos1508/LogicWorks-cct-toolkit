@@ -154,12 +154,32 @@ passes(put("$tmp/prom2.lwt", "schaltung prom_neu.cct\n$kopf" . "a=0 b=0 -> S=1 C
        "$tmp/prom_neu.cct", '... neuer Inhalt wird gelesen');
 
 # lw-build: Hex-Tastatur und Hex-Anzeige mit offenem Pin bringen LogicWorks beim Laden zum Absturz -> automatisch anschliessen
-SKIP: { skip 'LogicWorks-Bibliotheken fehlen', 6 unless -d $LWlib::LIBDIRS[0];
+SKIP: { skip 'LogicWorks-Bibliotheken fehlen', 16 unless -d $LWlib::LIBDIRS[0];
 put("$tmp/hex.txt", "delete alle\ngate KA Hex Keyboard Q0=k0 Q1=k1 Q2=k2 Q3=k3\ngate DS Hex Display D0=k0 D1=k1 D2=k2\n");
 ($rc, $out) = lw("$P/lw-build.pl", "$tmp/ha_typ.cct", "$tmp/hex.txt", "$tmp/hex.cct");
-like $out, qr/KA_STB angeschlossen/, 'lw-build schliesst den offenen STB-Ausgang an' or diag $out;
-like $out, qr/DS_D3 angeschlossen/, '... und den offenen Anzeige-Eingang';
+like $out, qr{Hex Keyboard wo/STB}, 'lw-build nimmt ohne STB-Anschluss das Hex Keyboard wo/STB' or diag $out;
+unlike $out, qr/KA_STB/, '... und braucht keinen Stummel fuer STB';
+like $out, qr/DS_D3 angeschlossen/, '... den offenen Anzeige-Eingang schliesst es an';
 like +(lw("$P/lw-check.pl", "$tmp/hex.cct"))[1], qr/DS_D3/, '... der offene Eingang bleibt fuer lw-check sichtbar';
+put("$tmp/hex_stb.txt", "delete alle\ngate KA Hex Keyboard Q0=k0 Q1=k1 Q2=k2 Q3=k3 STB=s\ngate DS Hex Display D0=k0 D1=k1 D2=k2 D3=s\n");
+($rc, $out) = lw("$P/lw-build.pl", "$tmp/ha_typ.cct", "$tmp/hex_stb.txt", "$tmp/hex_stb.cct");
+like +(lw("$P/lw-info.pl", "$tmp/hex_stb.cct"))[1], qr/KA\].*STB/, 'mit STB-Anschluss bleibt es das Hex Keyboard' or diag $out;
+# Busse: ein Signal auf zwei Bussen ist eine zweite, gleichwertige Verbindung -> lw-check meldet es
+put("$tmp/zwei_busse.txt", "delete alle\nbus A 3500\nbus B 7000\ngate S Binary Switch Q0=x \@0,0\ngate P Binary Probe D0=x \@10500,0\n"
+  . "breakout A x \@0\nbreakout B x \@0 links\nwire alle\n");
+($rc, $out) = lw("$P/lw-build.pl", "$P/Leer.cct", "$tmp/zwei_busse.txt", "$tmp/zwei_busse.cct");
+is $rc, 0, 'Signal auf zwei Bussen gebaut' or diag $out;
+($rc, $out) = lw("$P/lw-check.pl", "$tmp/zwei_busse.cct");
+like $out, qr/BUS-DOPPELT Signal x .*Bus/, 'lw-check meldet ein Signal auf zwei Bussen' or diag $out;
+# lw-clf list: auch die Bibliotheken von LogicWorks (Grundbausteine ohne Block), mit Pinnamen
+($rc, $out) = lw("$P/lw-clf.pl", q(list), "$LWlib::LIBDIRS[0]/Simulation Logic.clf");
+is $rc, 0, 'lw-clf list liest eine LogicWorks-Bibliothek' or diag $out;
+like $out, qr{^D Flip Flop wo/SQ/\s.*Grundbaustein.*\bD CLK R/ Q$}m, '... mit Pinnamen';
+($rc, $out) = lw("$P/lw-clf.pl", q(list));
+is $rc, 0, 'lw-clf list ohne Bibliothek: alle Bibliotheken' or diag $out;
+like $out, qr{^NOT\s.*\bINA OUT$}m, '... mit den Gattern';
+like $out, qr{^Hex Keyboard wo/STB\s.*\bQ0 Q1 Q2 Q3$}m, '... und den Ein-/Ausgabe-Bausteinen';
+like +(lw("$P/lw-clf.pl", q(extract), "$LWlib::LIBDIRS[0]/Simulation Gates.clf", q(NOT), "$tmp/not.bin"))[1], qr/Grundbaustein/, 'extract eines Grundbausteins: klare Meldung';
 # von Grund auf: 4-Bit-Addierer aus perl/Leer.cct, verdrahtet, alle 512 Faelle
 ($rc, $out) = lw("$P/lw-build.pl", "$P/Leer.cct", "$FindBin::Bin/addierer4.txt", "$tmp/Addierer4.cct");
 is $rc, 0, 'Addierer4 aus Leer.cct gebaut' or diag $out;

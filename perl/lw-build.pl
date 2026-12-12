@@ -29,13 +29,16 @@ die "Ausgabe darf nicht die Eingabe sein\n" if lc $in eq lc $out;
 my $m = LWcct::load($in);
 our (@BRK, %BKEY, %BUS, %pinlabel, @WIRE, $LAYOUT, %FIRST, @ANB);   # Breakout-Signallisten, Signalliste -> Typschluessel, Busse, Pin -> Signalname
 
+# Hex Keyboard ohne STB-Anschluss: die Fassung wo/STB, denn ein offener STB-Ausgang laesst LogicWorks beim Laden abstuerzen
+sub kbd { my ($tn, @pins) = @_; return ($tn eq q{Hex Keyboard} && !grep { uc($_) eq q{STB} } @pins) ? q{Hex Keyboard wo/STB} : $tn }
+
 # ---------------------------------------------------------------- fehlende Typen aus Bibliotheken holen
 { open my $pf, '<', $plan or die "Bauplan $plan: $!\n"; my (%need, @order, $lib);
   my %have = map { $_->{name} => 1 } values %{ $m->{types} };
   while (my $l = <$pf>) { $l =~ s/\s+#\s.*$//; $l =~ s/^\s*#\s.*$//; my @w = grep { !/^@/ } split ' ', $l; next unless @w; my $cmd = lc shift @w; my $tn;
     if ($cmd eq 'library') { my $f = join ' ', @w; $f = "$FindBin::Bin/$f" unless -e $f; ($lib) = grep { -e } ($f, map { "$_/" . join(' ', @w) } @LWlib::LIBDIRS); die "Bibliothek @w nicht gefunden\n" unless $lib; push @LWlib::PREFER, $lib }
     elsif ($cmd eq 'place') { $tn = join ' ', @w[1 .. $#w] }
-    elsif ($cmd eq 'gate')  { my @t; shift @w; while (@w && $w[0] !~ /=/) { push @t, shift @w } $tn = join ' ', @t }
+    elsif ($cmd eq 'gate')  { my @t; shift @w; while (@w && $w[0] !~ /=/) { push @t, shift @w } $tn = join ' ', @t; $tn = kbd($tn, map { (split /=/)[0] } @w) }
     elsif ($cmd eq 'nand2') { $tn = 'NAND-2' }
     elsif ($cmd eq 'breakout') { die "breakout BUS SIG,SIG,... \@y [links]\n" unless @w >= 2; push @BRK, [ split /,/, $w[1] ] }
     $tn =~ s/\s*\{[0-9A-F]+ [0-9A-F]+\}$// if defined $tn;   # "Typ {Schluessel}": Typ ist in der Datei
@@ -247,7 +250,7 @@ while (my $l = <$pf>) { $ln++; $l =~ s/#(?![0-9A-Fa-f])[^\n]*//; $l =~ s/\s+#\s.
     elsif ($cmd eq 'nand2' || $cmd eq 'gate') {
       my ($name, $tn, %con);
       if ($cmd eq 'nand2') { die "nand2 NAME A B Y\n" unless @w == 4; ($name, $tn) = ($w[0], 'NAND-2'); %con = (INA => $w[1], INB => $w[2], OUT => $w[3]) }
-      else { $name = shift @w; my @t; while (@w && $w[0] !~ /=/) { push @t, shift @w } $tn = join ' ', @t; %con = map { split /=/, $_, 2 } @w }
+      else { $name = shift @w; my @t; while (@w && $w[0] !~ /=/) { push @t, shift @w } $tn = join ' ', @t; %con = map { split /=/, $_, 2 } @w; $tn = kbd($tn, keys %con) }
       my $id = place($name, $tn, $pos);
       for my $p (sort keys %con) { my $no = LWcct::pin_no($m, $dev{$id}, $p) or die "Pin $p an $tn unbekannt\n"; connect_pins($con{$p}, "$id.$no") } }
     elsif ($cmd eq 'wire') { die "wire NETZ... | wire alle | wire zuerst NETZ... | wire anbinden NETZ...|alle\n" unless @w;

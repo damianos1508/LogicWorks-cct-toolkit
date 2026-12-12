@@ -14,7 +14,12 @@ Alle Befehle laufen im Hauptordner dieses Repos. Fehlt `target/lwcct.jar`: `mvn 
    (4-Bit-Addierer von Grund auf).
    - Start ist die leere Datei `perl/Leer.cct`. Bauteile kommen aus den LogicWorks-Bibliotheken, dafür muss
      LogicWorks installiert sein.
+   - Typ- und Pinnamen nachsehen, nicht raten: `perl perl/lw-clf.pl list` listet alle Bauteile mit ihren Pins
+     (z. B. `NOT` → `INA OUT`, `D Flip Flop wo/SQ/` → `D CLK R/ Q`, `Clock` → `Q0`).
    - Jeden Pin anschließen. Unbenutzte Gatter-Eingänge an +5V oder Ground.
+   - Ab etwa 8 Signalen, die gemeinsam zwischen Blöcken laufen, einen Bus verwenden (`bus`, `breakout`, oder die
+     fertige Schaltung mit `lw-busbau` neu zeichnen). Jedes Signal auf genau einem Bus, nie eine Leitung von
+     Breakout zu Breakout. Siehe docs/LOGICWORKS.md, Abschnitt 4.
    - Hilfsnetze eindeutig benennen.
    - Am Ende `anordnen @0,0`, dann `wire alle`. Wurden Pins an schon gezeichnete Netze gehängt, auch `wire anbinden alle`.
 3. **Bauen und fertig machen.** Kein Werkzeug überschreibt seine Eingabe, deshalb über Zwischennamen:
@@ -23,13 +28,14 @@ Alle Befehle laufen im Hauptordner dieses Repos. Fehlt `target/lwcct.jar`: `mvn 
    perl perl/lw-blatt.pl S_roh.cct S_blatt.cct
    perl perl/lw-pegel.pl S_blatt.cct Schaltung.cct --time 100 --set "SCHALTER=0@0"
    ```
-   - Hinweise wie „offener Ausgang KA_STB angeschlossen“ sind normal: Solche Stummel verhindern Abstürze in
-     LogicWorks und bleiben ungezeichnet.
+   - Hinweise wie „offener Eingang DS_D3 angeschlossen“ sind normal: Solche Stummel verhindern Abstürze in
+     LogicWorks und bleiben ungezeichnet. Ein Hex Keyboard ohne `STB=` wird zum „Hex Keyboard wo/STB“.
    - `lw-blatt` passt das Zeichenblatt an.
    - `lw-pegel` speichert einen Anfangszustand. Sonst liefern nie umgelegte Schalter in LogicWorks Z, siehe
      docs/LOGICWORKS.md. `--set` nimmt Bauteilnamen von Schaltern und Hex-Tastaturen. `--time`: lang genug, dass
      alle Gatter durchgerechnet sind (100 reicht für Schaltnetze; mit Takt mindestens eine Periode). Die Meldung
-     „unbekannt (X), nicht gespeichert“ für Stummel ist normal.
+     „unbekannt (X), nicht gespeichert“ für Stummel ist normal. Mit Flipflops einen kurzen Reset-Puls setzen, damit
+     sie nicht als X starten: `--time 15 --set "RESET=1@0,0@8"` (Beispiel in perl/README.md, lw-pegel).
 4. **Prüfen**, immer die fertige Datei, jedes muss ohne Befund sein:
    - `perl perl/lw-check.pl Schaltung.cct --all` (Verdrahtung)
    - `java -jar target/lwcct.jar check Schaltung.cct` (Leitungsenden am Pin)
@@ -37,6 +43,8 @@ Alle Befehle laufen im Hauptordner dieses Repos. Fehlt `target/lwcct.jar`: `mvn 
 5. **Testen:** eine `.lwt`-Testdatei schreiben, Vorbild `perl/t/addierer4.lwt`.
    - Die Zeile `schaltung` auf die eigene Datei setzen (Pfad relativ zur `.lwt`).
    - Kombinatorisch möglichst alle Eingangsfälle, bei vielen Fällen die Tabelle mit einem kleinen Skript erzeugen.
+   - Mit eigenem `Clock`: `schritt 20`, `start 10`, `abtasten 19`, ein Schritt je Takt. Ohne Clock einen Handtakt mit
+     `takt` (perl/README.md, lw-test).
    - **Sollwerte aus der Spezifikation berechnen**, nie aus der Simulation abschreiben.
    - `perl perl/lw-test.pl test.lwt` muss `ERGEBNIS: N/N` melden.
 6. **Gegenprobe:** eine Kopie des Bauplans mit einem absichtlichen Fehler bauen (eine Zeile ändern, z. B. einen
@@ -44,7 +52,8 @@ Alle Befehle laufen im Hauptordner dieses Repos. Fehlt `target/lwcct.jar`: `mvn 
    `<<< FEHLER` und endet mit Exit-Code 1.
 7. **In LogicWorks öffnen**, wenn LogicWorks installiert ist (Windows):
    `powershell -ExecutionPolicy Bypass -File perl/lw-open-check.ps1 -File C:\voller\Pfad\Schaltung.cct`
-   muss `OK` und den Dateinamen im Titel melden. Nur diese Prüfung findet Abstürze beim Laden.
+   muss `OK` und den Dateinamen im Titel melden. In PowerShell aufrufen; aus Git Bash den Pfad mit Schrägstrichen
+   schreiben (`C:/voller/Pfad/Schaltung.cct`), sonst gehen die Backslashes verloren. Nur diese Prüfung findet Abstürze beim Laden.
 8. **Dem Nutzer sagen**, was offen ist: was nur simuliert und nicht in LogicWorks geklickt wurde, und Annahmen
    zur Spezifikation (z. B. was eine Lampe bei Subtraktion bedeutet).
 

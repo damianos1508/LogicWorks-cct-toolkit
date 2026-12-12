@@ -59,6 +59,16 @@ for my $c (@{ $m->{circuits} }) {
       push @msg, "BUS-INHALT Signal $sig (" . LWcct::dev_label($d) . ") fehlt in der Signalliste von Bus $bus->{id}" if $bus && !$mem{ $n->{id} };
     }
   }
+  # Ein Signal darf nur einen Weg haben: nicht auf zwei Bussen und keine Leitung von Breakout zu Breakout (gleicher oder
+  # anderer Bus). Gesehen 2026-12: CLKD/dut_reset auf zwei Bussen, eine Leitung verband beide Breakouts.
+  my $isbo = sub { my $d = $c->{dev}{ $_[0]{dev} }; $d && $d->{tname} eq 'Breakout' };
+  for my $n (@{ $c->{nets} }) {
+    my $name = $n->{name} // "N$n->{id}"; my %bus;
+    for my $p (grep { $isbo->($_) } @{ $n->{pins} }) { my $b = $c->{pin2bus}{"$p->{dev}.1"} or next; $bus{ $b->{name} // $b->{id} } = 1 }
+    push @msg, "BUS-DOPPELT Signal $name liegt auf Bus " . join(' und Bus ', sort keys %bus) . ": ein Signal gehoert auf genau einen Bus" if keys %bus > 1;
+    for my $g (@{ $n->{groups} }) { my @b = grep { $isbo->($_) } @{ $g->{pins} };
+      push @msg, "BUS-BRUECKE Signal $name: eine Leitung verbindet die Breakouts " . join(' und ', map { LWcct::dev_label($c->{dev}{ $_->{dev} }) } @b) if @b > 1 }
+  }
   # KOORDINATE: LogicWorks speichert Koordinaten mit 16 Bit. Leitungsstuecke ausserhalb -32768..32767 gehen beim
   # Speichern verloren, die Verbindungen sind danach weg (gesehen bei einer Schaltung mit y bis 36000).
   if ($c->{owner} eq 'top') { my ($lo, $hi, $wo) = (0, 0, '');

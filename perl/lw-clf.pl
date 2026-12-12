@@ -1,7 +1,7 @@
 #!/usr/bin/perl
 # lw-clf: LogicWorks-Bibliotheken (.clf) lesen und schreiben
 #
-#   perl lw-clf.pl list LIB.clf
+#   perl lw-clf.pl list [LIB.clf]                    Bauteile mit Art und Pinnamen; ohne LIB alle Bibliotheken von LogicWorks
 #   perl lw-clf.pl extract   LIB.clf NAME DATEI          Block auspacken (Unterschaltung als .cct, PROM/RAM als Rohdaten)
 #   perl lw-clf.pl set LIB.clf NAME --circuit X.cct [--symbol H.cct] [--target NEU.clf]
 #        Unterschaltung aus einer Schaltung mit Port In/Out (z. B. *_innen.cct). Das Symbol bleibt das des
@@ -19,10 +19,11 @@
 #   Block einer Unterschaltung = eine Schaltungsdatei: (F41000103 D(9 n(7(\x88 0|1)(h Port))..)(\x85 Timing.Save)
 #   Typen (8..) und die Schaltung (E..); Ports nach y, dann x sortiert. Block eines PROM = Inhalt von (e(r..)).
 #   \x8D/\x8C-Eintraege sind alte Fassungen ohne Verzeichniseintrag; beim Schreiben fallen sie weg.
-use strict; use warnings; use FindBin; use lib $FindBin::Bin; use LWcct;
+#   Grundbausteine von LogicWorks (Gatter, Flipflops, Schalter ...) haben keinen Block, im Verzeichnis steht (~00000000).
+use strict; use warnings; use FindBin; use lib $FindBin::Bin; use LWcct; use LWlib;
 
 my ($cmd, $lib, @rest) = @ARGV;
-die "Aufruf: perl lw-clf.pl list|extract|set|copy LIB.clf ... (siehe Kopf)\n" unless $cmd && $lib;
+die "Aufruf: perl lw-clf.pl list|extract|set|copy LIB.clf ... (siehe Kopf)\n" unless $cmd && ($lib || $cmd eq 'list');
 my %o; my @pos; while (@rest) { my $a = shift @rest; if ($a =~ /^--(circuit|symbol|from|target)$/) { $o{$1} = shift @rest } else { push @pos, $a } }
 
 sub slurp { my $f = shift; open my $h, '<:raw', $f or die "$f: $!\n"; local $/; my $s = <$h>; close $h; $s }
@@ -38,16 +39,17 @@ sub lib_read {
   my @e;
   for my $u (LWcct::kids($T, 'u')) {
     my $name = LWcct::kid($u, 'g')->{str}; my $x = hex LWcct::at(LWcct::kid($u, 'x')); my $b = hex LWcct::at(LWcct::kid($u, '~'));
-    my ($n8, $nb) = ($at{$x}, $at{$b}); die "$f: Verzeichnis zeigt fuer $name ins Leere\n" unless $n8 && $nb && $n8->{tag} eq '8' && $nb->{tag} eq "\x8E";
-    my $blk = LWcct::kid($nb, "\x8B"); my $blob = substr($s, $blk->{blob}[0], $blk->{blob}[1]);
-    push @e, { name => $name, sym => substr($s, $n8->{start}, $n8->{end} - $n8->{start}), blob => $blob };
+    my ($n8, $nb) = ($at{$x}, $at{$b}); die "$f: Verzeichnis zeigt fuer $name ins Leere\n" unless $n8 && $n8->{tag} eq '8' && (!$b || $nb && $nb->{tag} eq "\x8E");
+    my $blob; if ($b) { my $blk = LWcct::kid($nb, "\x8B"); $blob = substr($s, $blk->{blob}[0], $blk->{blob}[1]) }
+    my $pl = LWcct::kid($n8, '9'); my @pins = $pl ? map { LWcct::kid($_, 'h')->{str} } grep { $_->{tag} eq "\x88" && LWcct::kid($_, 'h') } @{ $pl->{kids} } : ();
+    push @e, { name => $name, sym => substr($s, $n8->{start}, $n8->{end} - $n8->{start}), blob => $blob, pins => \@pins };
   }
   return \@e;
 }
 sub lib_write {
   my ($f, $e) = @_; my $body = ''; my $off0 = length('(F1(y00000000)'); my $idx = '';
   for my $x (@$e) {
-    my $pb = $off0 + length $body; $body .= "(\x8E" . esc32($x->{name}) . "(\x8B" . sprintf('%X', length $x->{blob}) . "\"$x->{blob}))";
+    my $pb = 0; if (defined $x->{blob}) { $pb = $off0 + length $body; $body .= "(\x8E" . esc32($x->{name}) . "(\x8B" . sprintf('%X', length $x->{blob}) . "\"$x->{blob}))" }
     my $ps = $off0 + length $body; $body .= $x->{sym};
     $idx .= "(u" . LWcct::str_tag('g', $x->{name}) . "(x" . sprintf('%X', $ps) . ")(~" . sprintf('%08X', $pb) . "))";
   }
@@ -55,7 +57,7 @@ sub lib_write {
   # erst in eine Zwischendatei schreiben und gegenlesen; die Bibliothek wird erst danach ersetzt, die alte bleibt als .bak
   my $tmp = "$f.tmp"; open my $h, '>:raw', $tmp or die "$tmp: $!\n"; print $h $s; close $h or die "$tmp: $!\n";
   my $chk = eval { lib_read($tmp) }; my $err = $@ || (@$chk == @$e ? '' : "Anzahl falsch\n");
-  for my $i (0 .. $#$e) { last if $err; $err = "$e->[$i]{name} weicht ab\n" unless $chk->[$i]{blob} eq $e->[$i]{blob} && $chk->[$i]{sym} eq $e->[$i]{sym} }
+  for my $i (0 .. $#$e) { last if $err; $err = "$e->[$i]{name} weicht ab\n" unless ($chk->[$i]{blob} // '') eq ($e->[$i]{blob} // '') && $chk->[$i]{sym} eq $e->[$i]{sym} }
   if ($err) { unlink $tmp; die "Gegenlesen: $err" }
   if (-e $f) { unlink "$f.bak"; rename $f, "$f.bak" or die "$f.bak: $!\n" }
   rename $tmp, $f or die "$f: $! (neue Fassung liegt in $tmp)\n";
@@ -123,14 +125,19 @@ sub dev_pos { my ($m, $c) = @_; for my $d (values %{ $c->{dev} }) { my $w = LWcc
 
 # ---------------------------------------------------------------- Befehle
 if ($cmd eq 'list') {
-  for my $x (@{ lib_read($lib) }) {
-    my $art = substr($x->{blob}, 0, 2) eq '(F' ? 'Unterschaltung' : 'Daten (PROM/RAM)';
-    my $p = () = $x->{sym} =~ /\(\x88/g; printf "%-32s %-17s %7d Byte, %d Pins\n", $x->{name}, $art, length $x->{blob}, $p;
+  my @libs = $lib ? ($lib) : LWlib::libfiles(); die "keine Bibliothek gefunden (" . join(', ', @LWlib::LIBDIRS) . ")\n" unless @libs;
+  for my $f (@libs) {
+    print "== $f\n" unless $lib;
+    for my $x (@{ lib_read($f) }) {
+      my $art = !defined $x->{blob} ? 'Grundbaustein' : substr($x->{blob}, 0, 2) eq '(F' ? 'Unterschaltung' : 'PROM/RAM-Daten';
+      printf "%-32s %-15s %8s  %s\n", $x->{name}, $art, defined $x->{blob} ? length($x->{blob}) . ' B' : '', join ' ', @{ $x->{pins} };
+    }
   }
   exit 0;
 }
 if ($cmd eq 'extract') {
   my ($name, $out) = @pos; my ($x) = grep { $_->{name} eq $name } @{ lib_read($lib) } or die "$name nicht in $lib\n";
+  die "$name ist ein Grundbaustein von LogicWorks, er hat keinen Block zum Auspacken\n" unless defined $x->{blob};
   open my $h, '>:raw', $out or die "$out: $!\n"; print $h $x->{blob}; close $h; print "$name -> $out (" . length($x->{blob}) . " Byte)\n"; exit 0;
 }
 if ($cmd eq 'copy') {                         # unveraendert neu schreiben (Pruefung des Schreibens, raeumt alte Fassungen weg)

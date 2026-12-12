@@ -87,6 +87,8 @@ perl perl/lw-check.pl src/test/resources/Volladdierer.cct --all
 | `OFFENER EINGANG` | Ein Eingangspin hängt an keiner Leitung. |
 | `BUS-NAME`        | Ein Breakout-Pin liegt nicht im Netz seines Signalnamens. |
 | `BUS-INHALT`      | Das Signal fehlt in der Signalliste des Busses. |
+| `BUS-DOPPELT`     | Das Signal liegt auf zwei Bussen. Es gehört auf genau einen. |
+| `BUS-BRUECKE`     | Eine Leitung verbindet zwei Breakouts (gleicher oder anderer Bus): eine zweite, gleichwertige Verbindung. |
 | `KOORDINATE`      | Ein Teil liegt außerhalb -32768..32767. LogicWorks speichert 16 Bit und verliert dort beim Speichern Leitungen. |
 
 Exit-Code 1, wenn etwas gefunden wurde. Ob Leitungsenden genau an den Pins sitzen, prüft
@@ -163,6 +165,9 @@ Weitere Zeilen:
 - `eingang DI #3,#2`: zwei Hex-Keyboards als eine Zahl, höherwertiges zuerst.
 - `eingang Reset #C ruhe 1 puls 0 50`: Taster. Der Wert gilt nur von +0 bis +50 im Schritt, sonst der Ruhewert.
 - `takt CLK #D 40 60`: Handtakt am Schalter, 1 ab +40, 0 ab +60.
+- `start 10`: Beginn des ersten Schritts (Standard 0).
+- Schaltung mit eigenem `Clock` (10,10): `schritt 20`, `start 10`, `abtasten 19`. Dann wechseln die Eingänge in der
+  Tiefphase, die steigende Flanke bei +10 übernimmt sie, und abgelesen wird kurz vor dem nächsten Wechsel.
 - `ausgang DO #5.D3..D0,#4.D3..D0`: mehrere Bits, höchstwertiges zuerst.
 - `simopt --rom ...`: zusätzliche Optionen für lw-sim.
 - `einbinden andere.lwt`: Festlegungen und Schritte einer anderen Testdatei übernehmen.
@@ -249,6 +254,13 @@ wire anbinden alle
 | `wire anbinden NETZ...`, `wire anbinden alle` | Pins, die per `connect` zu einem schon gezeichneten Netz kamen, mit einer Leitung an diese Zeichnung anschließen |
 
 Koordinaten sind LogicWorks-Einheiten, dezimal oder `0x..`. Das Raster ist 70.
+
+- Typ- und Pinnamen aller Bauteile: `perl perl/lw-clf.pl list` (siehe lw-clf).
+- `gate KA Hex Keyboard ...` ohne `STB=` setzt „Hex Keyboard wo/STB“, denn ein offener `STB` lässt LogicWorks
+  abstürzen.
+- Ein `Clock` bekommt immer 10,10 (Periode 20).
+- Busse: Ein Signal steht in genau einem `breakout`. `wire alle` hängt jeden anderen Pin an den nächsten Breakout
+  seines Signals, nie zwei Breakouts aneinander. `lw-check` meldet `BUS-DOPPELT`, wenn ein Signal auf zwei Bussen liegt.
 
 **`connect`:**
 - Gibt es das Netz schon, kommen die Pins dazu.
@@ -350,7 +362,8 @@ perl perl/lw-prom.pl ZIEL.cct daten.hex NAME AUS.cct --template WIZARD.cct --tem
 ## lw-clf: Bibliotheken lesen und schreiben
 
 ```bash
-perl perl/lw-clf.pl list  LIB.clf
+perl perl/lw-clf.pl list                                       # alle Bibliotheken von LogicWorks: Bauteile mit Pinnamen
+perl perl/lw-clf.pl list  LIB.clf                              # eine Bibliothek
 perl perl/lw-clf.pl extract LIB.clf NAME DATEI                 # Unterschaltung als .cct, PROM/RAM als Rohdaten
 perl perl/lw-clf.pl set   LIB.clf NAME --circuit X_innen.cct   # Unterschaltung aus einer Schaltung mit Ports
 perl perl/lw-clf.pl set   LIB.clf A,B,C --from H.cct          # Einträge aus Typen einer Schaltung
@@ -373,6 +386,8 @@ perl perl/lw-pegel.pl EIN.cct AUS.cct --time 120 --set "START=1@0"
 - Eine mit lw-build erzeugte Datei hat keine Pegel, die Anzeigen zeigen deshalb „Z“.
 - `lw-pegel` simuliert bis zur Zeit T und speichert den Pegel jedes benannten Netzes. Die `--set`-Werte werden als
   Schalterstellung gespeichert.
+- Flipflops starten als X. Für einen definierten Anfang einen Reset-Puls geben, der vor T wieder endet:
+  `--time 15 --set "RESET=1@0,0@8" --set "EN=1@0"` speichert Zähler = 0, Reset = 0 und Enable = 1.
 
 ## lw-delay: Verzögerung eintragen
 
