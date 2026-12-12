@@ -315,8 +315,11 @@ if ($LAYOUT) {
     next unless %{ $pred{$v} || {} };
     my @s = grep { !$back{"$v>$_"} && grep { $_->{out} } @{ LWcct::type_of($m, $dev{$_})->{pins} } } keys %{ $succ{$v} || {} }; next unless @s;   # Anzeigen zaehlen nicht
     my $lim = (sort { $a <=> $b } map { $col{$_} } @s)[0] - 1; $col{$v} = $lim if $lim > $col{$v} }
-  # Groesse je Bauteil aus den Pin-Ansatzpunkten
-  my %sz; for my $v (@nodes) { my $t = LWcct::type_of($m, $dev{$v}); my @px = map { $_->{x} } @{ $t->{pins} }; my @py = map { $_->{y} } @{ $t->{pins} };
+  # Senken mit Pins rechts (Port Out) spiegeln: sie stehen rechts, ihr Pin muss zum Signal nach links zeigen
+  for my $v (@nodes) { my $t = LWcct::type_of($m, $dev{$v}); next if grep { $_->{out} } @{ $t->{pins} }; my $mw = LWcct::mirror_w($t);
+    $dev{$v}{flags} = q{A} if @{ $t->{pins} } && !grep { $_->{x} * 2 <= $mw } @{ $t->{pins} } }
+  # Groesse je Bauteil aus den Pin-Ansatzpunkten (gespiegelt: x' = mirror_w - x)
+  my %sz; for my $v (@nodes) { my $t = LWcct::type_of($m, $dev{$v}); my @px = map { $dev{$v}{flags} =~ /A/ ? LWcct::mirror_w($t) - $_->{x} : $_->{x} } @{ $t->{pins} }; my @py = map { $_->{y} } @{ $t->{pins} };
     $sz{$v} = [ (sort { $a <=> $b } @px)[0], (sort { $a <=> $b } @px)[-1], (sort { $a <=> $b } @py)[0], (sort { $a <=> $b } @py)[-1] ] }
   my ($x0, $y0) = @$LAYOUT ? @$LAYOUT : @gp[0, 1];
   my (%row, $x) = (); $x = $x0; my ($yb, $ybot) = ($y0, $y0);   # Bahn: neue Zeile von Spalten, wenn rechts 30000 erreicht waere

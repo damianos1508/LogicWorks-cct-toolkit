@@ -160,7 +160,7 @@ passes(put("$tmp/prom2.lwt", "schaltung prom_neu.cct\n$kopf" . "a=0 b=0 -> S=1 C
        "$tmp/prom_neu.cct", '... neuer Inhalt wird gelesen');
 
 # lw-build: Hex-Tastatur und Hex-Anzeige mit offenem Pin bringen LogicWorks beim Laden zum Absturz -> automatisch anschliessen
-SKIP: { skip 'LogicWorks-Bibliotheken fehlen', 40 unless -d $LWlib::LIBDIRS[0];
+SKIP: { skip 'LogicWorks-Bibliotheken fehlen', 41 unless -d $LWlib::LIBDIRS[0];
 put("$tmp/hex.txt", "delete alle\ngate KA Hex Keyboard Q0=k0 Q1=k1 Q2=k2 Q3=k3\ngate DS Hex Display D0=k0 D1=k1 D2=k2\n");
 ($rc, $out) = lw("$P/lw-build.pl", "$tmp/ha_typ.cct", "$tmp/hex.txt", "$tmp/hex.cct");
 like $out, qr{Hex Keyboard wo/STB}, 'lw-build nimmt ohne STB-Anschluss das Hex Keyboard wo/STB' or diag $out;
@@ -232,6 +232,10 @@ unlike +(lw("$P/lw-check.pl", "$tmp/pwr_ord.cct"))[1], qr/Breakout\)\.Bus/, '...
 put("$tmp/leerbus.txt", "bus A 0\nbus B 3500\ngate S Binary Switch Q0=x \@700,0\ngate P Binary Probe D0=x \@7000,0\nbreakout B x \@0\nbreakout B x \@700 links\nbusjoin A B 1400\nwire alle\n");
 ($rc, $out) = lw("$P/lw-build.pl", "$P/Leer.cct", "$tmp/leerbus.txt", "$tmp/leerbus.cct");
 isnt $rc, 0, 'lw-build: Bus ohne Breakout -> Fehler'; like $out, qr/Bus A hat keine Breakouts/, '... mit Meldung';
+# anordnen: Port Out steht rechts, sein Pin muss zum Signal (nach links) zeigen - sonst findet wire keinen Weg
+put("$tmp/po.txt", "gate D Port In PIN1=d\ngate CLK Port In PIN1=clk\ngate V +5V +5V=v\ngate F D Flip Flop wo/SQ/ D=d CLK=clk R/=v Q=q\ngate Q Port Out PIN1=q\nanordnen \@0,0\nwire alle\n");
+($rc, $out) = lw("$P/lw-build.pl", "$P/Leer.cct", "$tmp/po.txt", "$tmp/po.cct");
+is $rc, 0, 'anordnen mit Port Out: alles gezeichnet' or diag $out;
 # lw-pegel mit Baustein: Pegel der obersten Ebene landen dort, nicht in den gleich nummerierten Netzen des Bausteins
 put("$tmp/sp_innen.txt", "gate D Port In PIN1=d \@0,0\ngate CLK Port In PIN1=clk \@0,700\ngate V +5V +5V=v \@700,1400\n"
   . "gate F D Flip Flop wo/SQ/ D=d CLK=clk R/=v Q=q \@1400,0\ngate Q Port Out PIN1=q \@3500,0\nwire alle\n");
