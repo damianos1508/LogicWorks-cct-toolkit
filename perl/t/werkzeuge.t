@@ -173,7 +173,7 @@ passes(put("$tmp/prom2.lwt", "schaltung prom_neu.cct\n$kopf" . "a=0 b=0 -> S=1 C
        "$tmp/prom_neu.cct", '... neuer Inhalt wird gelesen');
 
 # lw-build: Hex-Tastatur und Hex-Anzeige mit offenem Pin bringen LogicWorks beim Laden zum Absturz -> automatisch anschliessen
-SKIP: { skip 'LogicWorks-Bibliotheken fehlen', 43 unless -d $LWlib::LIBDIRS[0];
+SKIP: { skip 'LogicWorks-Bibliotheken fehlen', 44 unless -d $LWlib::LIBDIRS[0];
 put("$tmp/hex.txt", "delete alle\ngate KA Hex Keyboard Q0=k0 Q1=k1 Q2=k2 Q3=k3\ngate DS Hex Display D0=k0 D1=k1 D2=k2\n");
 ($rc, $out) = lw("$P/lw-build.pl", "$tmp/ha_typ.cct", "$tmp/hex.txt", "$tmp/hex.cct");
 like $out, qr{Hex Keyboard wo/STB}, 'lw-build nimmt ohne STB-Anschluss das Hex Keyboard wo/STB' or diag $out;
@@ -249,6 +249,10 @@ isnt $rc, 0, 'lw-build: Bus ohne Breakout -> Fehler'; like $out, qr/Bus A hat ke
 put("$tmp/po.txt", "gate D Port In PIN1=d\ngate CLK Port In PIN1=clk\ngate V +5V +5V=v\ngate F D Flip Flop wo/SQ/ D=d CLK=clk R/=v Q=q\ngate Q Port Out PIN1=q\nanordnen \@0,0\nwire alle\n");
 ($rc, $out) = lw("$P/lw-build.pl", "$P/Leer.cct", "$tmp/po.txt", "$tmp/po.cct");
 is $rc, 0, 'anordnen mit Port Out: alles gezeichnet' or diag $out;
+# falscher Pin-Name: die Meldung zaehlt die gueltigen Pins auf
+put("$tmp/gnd.txt", "gate G Ground GND=x\n");
+($rc, $out) = lw("$P/lw-build.pl", "$P/Leer.cct", "$tmp/gnd.txt", "$tmp/gnd.cct");
+like $out, qr/Pin GND an Ground unbekannt, Pins: Ground\b/, 'lw-build: unbekannter Pin nennt die gueltigen';
 # Beispiel Baustein (CLAUDE.md): Innenschaltung -> Bus -> Baustein -> Testschaltung -> Bus -> Blatt -> Pegel -> Test
 { my $B = "$FindBin::Bin"; my @run = (
     [ "$P/lw-build.pl", "$P/Leer.cct", "$B/reg8_innen.txt", "$tmp/r8_roh.cct" ],

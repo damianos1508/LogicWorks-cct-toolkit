@@ -115,9 +115,10 @@ sub dref {
   if ($r =~ /^#([0-9A-Fa-f]+)\.\.#?([0-9A-Fa-f]+)$/) { for my $i (hex $1 .. hex $2) { push @ids, sprintf("%X", $i) if $dev{ sprintf("%X", $i) } } return @ids }
   if ($r =~ /^#([0-9A-Fa-f]+)$/) { my $i = uc $1; die "Bauteil #$i gibt es nicht\n" unless $dev{$i}; return ($i) }
   my @h = grep { ($dev{$_}{name} // '') eq $r } keys %dev; die "Bauteil '$r' nicht gefunden\n" unless @h; die "Bauteil '$r' mehrdeutig, #id verwenden\n" if @h > 1; @h }
+sub pins { join ' ', map { $_->{name} } @{ LWcct::type_of($m, $dev{ $_[0] })->{pins} } }
 sub pref {
   my $s = shift; my ($r, $p) = $s =~ /^(.+)\.([^.]+)$/ or die "erwarte REF.PIN statt '$s'\n";
-  my ($id) = dref($r); my $no = LWcct::pin_no($m, $dev{$id}, $p) or die "Pin '$p' an $r unbekannt\n";
+  my ($id) = dref($r); my $no = LWcct::pin_no($m, $dev{$id}, $p) or die "Pin '$p' an $r unbekannt, Pins: " . pins($id) . "\n";
   my $t = LWcct::type_of($m, $dev{$id}); die "Pin $no an $r gibt es nicht\n" if $no > @{ $t->{pins} }; "$id.$no" }
 sub nameattr { LWcct::name_attr(@_) }
 sub stub_of {                         # (>..)-Eintrag fuer einen Pin: alter Eintrag oder aus Typdaten berechnet
@@ -267,7 +268,7 @@ while (my $l = <$pf>) { $ln++; $l =~ s/#(?![0-9A-Fa-f])[^\n]*//; $l =~ s/\s+#\s.
       if ($cmd eq 'nand2') { die "nand2 NAME A B Y\n" unless @w == 4; ($name, $tn) = ($w[0], 'NAND-2'); %con = (INA => $w[1], INB => $w[2], OUT => $w[3]) }
       else { $name = shift @w; my @t; while (@w && $w[0] !~ /=/) { push @t, shift @w } $tn = join ' ', @t; %con = map { split /=/, $_, 2 } @w; $tn = kbd($tn, keys %con) }
       my $id = place($name, $tn, $pos);
-      for my $p (sort keys %con) { my $no = LWcct::pin_no($m, $dev{$id}, $p) or die "Pin $p an $tn unbekannt\n"; connect_pins($con{$p}, "$id.$no") } }
+      for my $p (sort keys %con) { my $no = LWcct::pin_no($m, $dev{$id}, $p) or die "Pin $p an $tn unbekannt, Pins: " . pins($id) . "\n"; connect_pins($con{$p}, "$id.$no") } }
     elsif ($cmd eq 'wire') { die "wire NETZ... | wire alle | wire zuerst NETZ... | wire anbinden NETZ...|alle\n" unless @w;
       if (lc $w[0] eq q{zuerst}) { shift @w; $FIRST{$_} = 1 + keys %FIRST for grep { !$FIRST{$_} } map { split q{,} } @w } elsif (lc $w[0] eq 'anbinden') { shift @w; push @ANB, @w } else { push @WIRE, @w } }
     elsif ($cmd eq 'anordnen') { $LAYOUT = defined $pos ? [ map { num($_) } split /,/, $pos ] : [] }
