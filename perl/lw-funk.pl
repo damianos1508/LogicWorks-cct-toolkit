@@ -4,6 +4,7 @@
 # Je Netz und Ebene: Gruppen (= gezeichnete Teilstuecke) zaehlen und in jeder Gruppe pruefen, ob alle Pin-Enden
 # ueber Leitungsstuecke zusammenhaengen. Ein Netz mit mehr als einer Gruppe ist per Namen verbunden ("Funk").
 # Netze an Breakouts gelten als Bus-Signale (LogicWorks verbindet sie ueber den gezeichneten Bus) und werden getrennt gezaehlt.
+# Ein Teilstueck eines Bus-Signals ohne eigenen Breakout ist dagegen nur per Namen verbunden.
 use strict; use warnings; use FindBin; use lib $FindBin::Bin; use LWcct;
 my ($file) = grep { !/^--/ } @ARGV; die "Aufruf: perl lw-funk.pl <datei.cct> [--all]\n" unless $file; my $alle = grep { $_ eq '--all' } @ARGV;
 my $m = LWcct::load($file); my $X = \&LWcct::hx; my ($nf, $nb, $nz) = (0, 0, 0);
@@ -15,7 +16,10 @@ for my $c (@{ $m->{circuits} }) {
   my @out;
   for my $n (@{ $c->{nets} }) {
     my @g = @{ $n->{groups} }; my $name = $n->{name} // "N$n->{id}";
-    my $bus = grep { my $d = $c->{dev}{ $_->{dev} }; my $t = $d && LWcct::type_of($m, $d); $t && $t->{name} eq 'Breakout' } map { @{ $_->{pins} } } @g;
+    my $isbo = sub { my $d = $c->{dev}{ $_[0]{dev} }; my $t = $d && LWcct::type_of($m, $d); $t && $t->{name} eq q{Breakout} };
+    my $bus = grep { $isbo->($_) } map { @{ $_->{pins} } } @g;
+    # am Bus braucht jedes gezeichnete Teilstueck einen Breakout; eines ohne haengt nur per Namen am Bus-Signal
+    my $lose = $bus ? grep { my $g = $_; @{ $g->{pins} } && !grep { $isbo->($_) } @{ $g->{pins} } } @g : 0;
     my $pins = () = map { @{ $_->{pins} } } @g;
     # Zusammenhang je Gruppe
     my $bad = 0;
@@ -36,7 +40,8 @@ for my $c (@{ $m->{circuits} }) {
       my %r = map { ($f->("p$_") => 1) } 0 .. $#end; $bad++ if keys %r > 1 }
     next if $pins < 2;
     if ($bad) { push @out, "  NICHT ZUSAMMENHAENGEND  $name ($bad Gruppe(n) mit getrennten Teilen)"; $nz++ }
-    if (@g > 1) { if ($bus) { $nb++; push @out, "  Bus-Signal            $name (" . scalar(@g) . " Gruppen)" if $alle } else { $nf++; push @out, "  PER NAMEN (Funk)      $name: " . scalar(@g) . " Gruppen, $pins Pins" } }
+    if ($lose) { $nf++; push @out, "  PER NAMEN (Funk)      $name: $lose Teilstueck(e) ohne Leitung zum Bus" }
+    elsif (@g > 1) { if ($bus) { $nb++; push @out, "  Bus-Signal            $name (" . scalar(@g) . " Gruppen)" if $alle } else { $nf++; push @out, "  PER NAMEN (Funk)      $name: " . scalar(@g) . " Gruppen, $pins Pins" } }
   }
   print "== $c->{owner}" . (@out ? '' : ': alles gezeichnet') . "\n", map { "$_\n" } @out;
 }

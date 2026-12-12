@@ -146,7 +146,8 @@ if ($cmd eq 'copy') {                         # unveraendert neu schreiben (Prue
 die "unbekannter Befehl $cmd\n" unless $cmd eq 'set';
 my $e = -e $lib ? lib_read($lib) : [];
 my $ziel = $o{target} // $lib;
-die "LogicWorks laeuft - bitte erst schliessen (es haelt Bibliotheken offen)\n" if !$ENV{LW_CLF_TROTZDEM} && `tasklist /FI "IMAGENAME eq LogicWorks.exe" 2>NUL` =~ /LogicWorks/i;
+my $PROG = $ENV{LW_PROGRAMM} // q{LogicWorks.exe};   # LW_PROGRAMM nur fuer den Test
+die "LogicWorks laeuft - bitte erst schliessen (es haelt Bibliotheken offen)\n" if !$ENV{LW_CLF_TROTZDEM} && `tasklist` =~ /^\Q$PROG\E\s/mi;   # ohne Schalter: Git Bash macht aus /FI einen Pfad, und 2>NUL wird dort zur Datei NUL
 for my $name (split /,/, $pos[0] // die "NAME fehlt\n") {
   my ($old) = grep { $_->{name} eq $name } @$e; my %neu = (name => $name);
   if ($o{circuit}) {

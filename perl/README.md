@@ -102,7 +102,8 @@ perl perl/lw-funk.pl  src/test/resources/Volladdierer.cct     # Netze, die nur p
 ```
 
 `lw-funk` zählt je Netz die gezeichneten Teilstücke. Ein Netz aus mehreren Teilstücken ist nur über den gleichen
-Namen verbunden („Funkverbindung“). Netze an Breakouts werden als Bus-Signale getrennt gezählt.
+Namen verbunden („Funkverbindung“). Netze an Breakouts werden als Bus-Signale getrennt gezählt. Hat ein Teilstück eines Bus-Signals keinen eigenen
+Breakout, hängt es nur per Namen am Bus und zählt als Funkverbindung.
 
 ## lw-sim: Zeitsimulation
 
@@ -254,6 +255,8 @@ wire anbinden alle
 | `wire anbinden NETZ...`, `wire anbinden alle` | Pins, die per `connect` zu einem schon gezeichneten Netz kamen, mit einer Leitung an diese Zeichnung anschließen |
 
 Koordinaten sind LogicWorks-Einheiten, dezimal oder `0x..`. Das Raster ist 70.
+Ein `@x,y` wird so verschoben, dass die Pins im 70er-Raster liegen (mit Meldung). `anordnen` bricht lange Schaltungen
+in Bänder um, damit alle Koordinaten im Bereich von LogicWorks bleiben.
 
 - Typ- und Pinnamen aller Bauteile: `perl perl/lw-clf.pl list` (siehe lw-clf).
 - `gate KA Hex Keyboard ...` ohne `STB=` setzt „Hex Keyboard wo/STB“, denn ein offener `STB` lässt LogicWorks
@@ -275,7 +278,8 @@ Koordinaten sind LogicWorks-Einheiten, dezimal oder `0x..`. Das Raster ist 70.
   Kreuzungen nur senkrecht, möglichst wenige Knicke.
 - An Abzweigungen setzt es den Verbindungspunkt so, wie LogicWorks ihn speichert.
 - `wire alle` erfasst nur Netze, die `lw-build` selbst angelegt hat. Von Hand gezeichnete Leitungen bleiben unverändert.
-- Pins außerhalb des 70er-Rasters bleiben per Namen verbunden.
+- Findet `wire` für ein Netz keinen Weg, meldet `lw-build` FEHLER und endet mit Exit-Code 1: nichts wird still nur
+  per Namen verbunden. Dann Bauteile weiter auseinander setzen und neu bauen.
 - Mit `lw-funk` prüft man, ob danach noch etwas nur per Namen verbunden ist.
 
 **Bauteile aus Bibliotheken:**
@@ -283,8 +287,9 @@ Koordinaten sind LogicWorks-Einheiten, dezimal oder `0x..`. Das Raster ist 70.
 - Gesucht wird zuerst in `Simulation Gates`, `Simulation Logic`, `Simulation IO`, `CONNECT` und `DemoLib`, dann in den
   übrigen LogicWorks-Bibliotheken, zuletzt in den eigenen `.clf` (siehe `LW_LIBDIRS`).
 - Der Typ wird so umgewandelt, wie LogicWorks es beim Platzieren tut.
-- Unterschaltungen und RAM-Bausteine mit eigenem Datenblock werden so nicht übernommen. Diese einmal in LogicWorks
-  platzieren und speichern, oder mit `lw-baustein` bauen.
+- Unterschaltungen aus einer Bibliothek (z. B. `library meine.clf`, dann `gate H HalbAddierer a=x ...`) packt
+  `lw-build` aus und setzt sie mit `lw-baustein --symbol` ein. Sie behalten das Symbol aus der Bibliothek.
+- PROM- und RAM-Bausteine mit Dateninhalt kommen so nicht herein: dafür `lw-prom`.
 
 **Busse:**
 - `bus` legt eine senkrechte Busleitung an, `breakout` setzt Abzweigungen darauf. Die Linie reicht durch alle Breakouts.
@@ -314,6 +319,7 @@ perl perl/lw-baustein.pl ZIEL.cct src/test/resources/Halbaddierer.cct HA AUS.cct
 - Die Blockschaltung braucht **Port In** und **Port Out**, bei Bedarf **Port Bidir** (`--bidir "..."`).
   Die Port-Namen werden zu den Pin-Namen.
 - Es entsteht der Typ NAME mit Rechteck-Symbol: Eingänge links, Ausgänge rechts, Pins im Abstand 140.
+- `--symbol LIB.clf`: statt des Rechtecks das Symbol des gleichnamigen Typs aus dieser Bibliothek übernehmen.
 - Fehlende Typen werden mitkopiert, auch weitere Bausteine. So lassen sich Bausteine verschachteln.
 - Danach mit lw-build setzen, z. B. `gate U1 HA a=x b=y sum=s carry=c`. `lw-sim` und `lw-test` rechnen das Innere mit.
 
@@ -337,6 +343,8 @@ perl perl/lw-busbau.pl EIN.cct AUS.cct [--columns N] [--order A,B/C,D] [--output
 
 - Die Bausteine stehen in N Spalten, dazwischen senkrechte Buslinien. Unten werden die Linien zu einem Bus verbunden.
 - Jeder Pin bekommt einen Breakout auf seiner Höhe.
+- +5V und Ground kommen nicht auf den Bus. Jeder Pin daran bekommt ein eigenes Symbol über (+5V) bzw. unter (Ground)
+  seinem Baustein, mit einer kurzen Leitung.
 - Port In links außen, Port Out und Anzeigen rechts außen.
 - `--order` legt die Reihenfolge fest, `/` trennt Spalten.
 - Die Netzliste bleibt gleich. Unbenannte Bauteile bekommen Namen.

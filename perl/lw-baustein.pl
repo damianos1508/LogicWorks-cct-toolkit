@@ -2,7 +2,8 @@
 # lw-baustein: aus einer Schaltung mit Port In / Port Out einen Baustein (Unterschaltung) machen und als Typ in
 # eine Zieldatei einfuegen. Danach laesst er sich mit lw-build wie jedes Bauteil setzen:  gate X1 NAME PIN=NETZ ...
 #
-#   perl lw-baustein.pl <ziel.cct> <block.cct> <NAME> <aus.cct> [--left "p1 p2 .."] [--right "q1 q2 .."]
+#   perl lw-baustein.pl <ziel.cct> <block.cct> <NAME> <aus.cct> [--left "p1 p2 .."] [--right "q1 q2 .."] [--symbol LIB.clf]
+#   --symbol: Symbol und Pins des Eintrags NAME aus der Bibliothek (z. B. nach lw-clf extract), sonst ein Rechteck.
 #
 #   Symbol: Rechteck, Eingaenge (Port In) links, Ausgaenge (Port Out) rechts, von oben nach unten in der Reihenfolge
 #   der Ports im Block (nach y, dann x) oder wie mit --left/--right angegeben. Pins im Abstand 140 auf dem 70er-Raster.
@@ -11,7 +12,7 @@
 #   weitere Bausteine = Verschachtelung) werden mitkopiert. Gibt es NAME schon in der Zieldatei, bricht das Werkzeug ab.
 use strict; use warnings; use FindBin; use lib $FindBin::Bin; use LWcct; use LWlib;
 
-my @a = grep { !/^--/ } @ARGV; my %opt; for (my $i = 0; $i < @ARGV; $i++) { $opt{$1} = $ARGV[++$i] if $ARGV[$i] =~ /^--(left|right|bidir)$/ }
+my @a = grep { !/^--/ } @ARGV; my %opt; for (my $i = 0; $i < @ARGV; $i++) { $opt{$1} = $ARGV[++$i] if $ARGV[$i] =~ /^--(left|right|bidir|symbol)$/ }
 @a = (); for (my $i = 0; $i < @ARGV; $i++) { if ($ARGV[$i] =~ /^--/) { $i++; next } push @a, $ARGV[$i] }
 my ($zf, $bf, $NAME, $out) = @a;
 die "Aufruf: perl lw-baustein.pl <ziel.cct> <block.cct> <NAME> <aus.cct> [--left \"..\"] [--right \"..\"]\n" unless $out;
@@ -112,6 +113,9 @@ my $lid = sprintf '%X', 0x3A000000 + (time % 0xFFFFFF);
 my $type = "(8(l$lid)(m0)" . LWcct::str_tag('j', $NAME) . "(U$key)(c(r" . sprintf('%X', length $pict) . " $pict))" .
   "(\x9B" . join(' ', map { $H->($_ * 14) } $L, $Tp, $R, $Bt) . ")" . $attrs .
   "(9" . sprintf('%X %X %X', scalar(@pins), scalar(@in), scalar(@outp) + scalar(@bi)) . join('', @pins) . ")" . $etxt . ")";
+if ($opt{symbol}) {                                                    # Symbol und Pins aus einer Bibliothek statt Rechteck
+  my ($l, $sn) = LWlib::find_type($NAME, $opt{symbol}) or die "$NAME nicht in $opt{symbol}\n";
+  ($type) = LWlib::convert($l, $sn, $gi, sprintf(q{%X}, $g)); substr($type, -1, 0) = $etxt }
 
 # ---------------------------------------------------------------- einfuegen und schreiben
 my $raw = $T->{raw};

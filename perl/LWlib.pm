@@ -43,12 +43,12 @@ sub list_types { my %r; for my $f (libfiles()) { my $l = eval { load_lib($f) } o
 sub sub_raw { my ($l, $n) = @_; substr($l->{raw}, $n->{start}, $n->{end} - $n->{start}) }
 sub sattr { my ($k, $v, $g) = @_; "(\x83(\x85" . LWcct::str_tag('g', $k) . ")(G" . ($g // '8000') . ")" . LWcct::str_tag('g', $v) . ")" }
 
-# Typ in .cct-Form umwandeln. $idx = Nummer innerhalb der Gruppe.
+# Typ in .cct-Form umwandeln. $idx = Nummer innerhalb der Gruppe. $grp nur fuer Bausteine (Symbol ohne Gruppe (w)).
 sub convert {
-  my ($l, $n, $idx) = @_;
+  my ($l, $n, $idx, $grp) = @_;
   my $nm = LWcct::kid($n, "\x8F"); (my $name = $nm->{str}) =~ s/\s+$//;
-  my $w = LWcct::kid($n, 'w') or die "Typ $name: keine Gruppe (w) - kein einfaches Bauteil\n";
-  my $grp = LWcct::at($w);
+  my $w = LWcct::kid($n, 'w'); die "Typ $name: keine Gruppe (w) - kein einfaches Bauteil\n" unless $w || defined $grp;
+  $grp = LWcct::at($w) if $w;
   my ($pl) = grep { $_->{tag} eq '9' } @{ $n->{kids} } or die "Typ $name: keine Pinliste\n";
   die "Typ $name ist eine Unterschaltung - Import wird nicht unterstuetzt\n" if grep { $_->{tag} eq 'E' } @{ $n->{kids} };
   my ($head, $attrs, $tail) = ('', '', '');
@@ -105,6 +105,8 @@ sub breakout_type {
 # Einfuegestelle fuer neue (abhaengigkeitsfreie) Typen: VOR dem ersten vorhandenen Typ. LogicWorks liest die Typen
 # der Reihe nach; eine Unterschaltung (Typ mit eigener Schaltung), die einen neuen Typ benutzt, muss ihn schon kennen.
 # Am Ende der Typliste (vor E) eingefuegt, meldet LogicWorks sonst "Serious error ... code 3028".
+sub is_block { my $n = shift; !LWcct::kid($n, 'w') }   # Bibliothekseintrag ohne Gruppe = Baustein mit Innenschaltung
+
 sub type_pos { my $m = shift; my $F = $m->{root}{kids}[0]; my ($first) = grep { $_->{tag} eq '8' } @{ $F->{kids} };
   return $first->{start} if $first; my ($E) = grep { $_->{tag} eq 'E' } @{ $F->{kids} } or die "kein Schaltungs-Eintrag (E)\n"; $E->{start} }
 # Belegte Typnummern (Gruppe -> {Nr}) aller Typ-Eintraege der Datei, auch der namenlosen (z. B. AND/NAND im

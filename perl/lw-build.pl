@@ -21,7 +21,7 @@
 # Koordinaten dezimal oder 0x.. hexadezimal (LogicWorks-Einheiten, Raster 70).
 # Neue Verbindungen werden als kurze Anschlussstummel mit Netznamen gezeichnet ("Verbindung per Name"),
 # so wie man es in LogicWorks auch mit Netz-Labels macht. Danach prueft lw-build die Ausgabedatei (wie lw-check).
-use strict; use warnings; use FindBin; use lib $FindBin::Bin; use LWcct; use LWlib; use LWroute;
+use strict; use warnings; use FindBin; use lib $FindBin::Bin; use LWcct; use LWlib; use LWroute; use File::Temp ();
 
 my ($in, $plan, $out) = @ARGV;
 die "Aufruf: perl lw-build.pl <ein.cct> <bauplan.txt> <aus.cct>\n" unless $out;
@@ -43,6 +43,17 @@ sub kbd { my ($tn, @pins) = @_; return ($tn eq q{Hex Keyboard} && !grep { uc($_)
     elsif ($cmd eq 'breakout') { die "breakout BUS SIG,SIG,... \@y [links]\n" unless @w >= 2; push @BRK, [ split /,/, $w[1] ] }
     $tn =~ s/\s*\{[0-9A-F]+ [0-9A-F]+\}$// if defined $tn;   # "Typ {Schluessel}": Typ ist in der Datei
     push @order, $tn if defined $tn && !$have{$tn} && !$need{$tn}++ }
+  # Bausteine (Eintraege mit Innenschaltung) aus Bibliotheken: Innenschaltung auspacken, mit lw-baustein und dem
+  # Symbol der Bibliothek einfuegen. Danach sind sie Typen der Datei wie jedes andere Bauteil.
+  for my $tn (grep { my ($l, $n) = LWlib::find_type($_); $n && LWlib::is_block($n) } @order) {
+    my ($l) = LWlib::find_type($tn); my $dir = File::Temp::tempdir(CLEANUP => 1);
+    open my $h, '>:raw', "$dir/vorher.cct" or die "$dir: $!\n"; print $h $m->{raw}; close $h;
+    for my $c (["$FindBin::Bin/lw-clf.pl", 'extract', $l->{file}, $tn, "$dir/innen.cct"],
+               ["$FindBin::Bin/lw-baustein.pl", "$dir/vorher.cct", "$dir/innen.cct", $tn, "$dir/nachher.cct", '--symbol', $l->{file}]) {
+      my $o = qx{"$^X" @{[ map { qq("$_") } @$c ]} 2>&1}; die "Baustein $tn aus $l->{file}: $o" if $? }
+    open $h, '<:raw', "$dir/nachher.cct" or die "$dir: $!\n"; local $/; $m = LWcct::load_raw(scalar <$h>, $in); close $h;
+    printf "  Baustein aus Bibliothek uebernommen: %s aus %s\n", $tn, $l->{file};
+    @order = grep { $_ ne $tn } @order }
   if (@order) {
     my ($r, $done) = LWlib::import_types($m, \@order);
     printf "  Typ aus Bibliothek uebernommen: %-22s [%s] aus %s\n", @$_ for @$done;
@@ -205,7 +216,11 @@ sub connect_pins {
 sub place {
   my ($name, $tn, $pos) = @_; my $t = ftype($tn);
   my ($x, $y, $mir);
-  if ($pos) { my @p = split /,/, $pos; $mir = (@p > 2 && lc $p[2] eq 's'); ($x, $y) = map { num($_) } @p[0, 1] }   # @x,y,s = gespiegelt
+  if ($pos) { my @p = split /,/, $pos; $mir = (@p > 2 && lc $p[2] eq 's'); ($x, $y) = map { num($_) } @p[0, 1];   # @x,y,s = gespiegelt
+    # so verschieben, dass die Pins im 70er-Raster liegen; sonst kann wire ihre Netze nicht zeichnen
+    if (my $p0 = $t->{pins}[0]) { my $px = $mir ? LWcct::mirror_w($t) - $p0->{x} : $p0->{x};
+      my ($ox, $oy) = (($x + $px) % 70, ($y + $p0->{y}) % 70); $x -= $ox > 35 ? $ox - 70 : $ox; $y -= $oy > 35 ? $oy - 70 : $oy;
+      print "  $name: \@$p[0],$p[1] -> \@$x,$y (Pins ins 70er-Raster)\n" if $ox || $oy } }
   else { my ($gx, $gy, $dx, $dy, $rows) = @gp; ($x, $y) = ($gx + int($placed / $rows) * $dx, $gy + ($placed % $rows) * $dy); $placed++ }
   my %used = map { hex($_) => 1 } keys %dev; my $i = 1; $i++ while $used{$i}; my $id = sprintf("%X", $i);
   my $key = LWcct::at(LWcct::kid($t->{node}, 'U'));
@@ -304,15 +319,18 @@ if ($LAYOUT) {
   my %sz; for my $v (@nodes) { my $t = LWcct::type_of($m, $dev{$v}); my @px = map { $_->{x} } @{ $t->{pins} }; my @py = map { $_->{y} } @{ $t->{pins} };
     $sz{$v} = [ (sort { $a <=> $b } @px)[0], (sort { $a <=> $b } @px)[-1], (sort { $a <=> $b } @py)[0], (sort { $a <=> $b } @py)[-1] ] }
   my ($x0, $y0) = @$LAYOUT ? @$LAYOUT : @gp[0, 1];
-  my (%row, $x) = (); $x = $x0;
+  my (%row, $x) = (); $x = $x0; my ($yb, $ybot) = ($y0, $y0);   # Bahn: neue Zeile von Spalten, wenn rechts 30000 erreicht waere
   for my $cn (0 .. $maxc) {
     my @in = grep { $col{$_} == $cn } @nodes; next unless @in;
     my %bc = map { my $v = $_; my @p = grep { defined $row{$_} } keys %{ $pred{$v} || {} }; ($v => @p ? (eval { my $s = 0; $s += $row{$_} for @p; $s }) / @p : 1e6) } @in;
     my %ord = map { $nodes[$_] => $_ } 0 .. $#nodes;
     @in = sort { $bc{$a} <=> $bc{$b} || $ord{$a} <=> $ord{$b} } @in;
-    my $w = 0; my $y = $y0; my $nnet = 0;
+    my ($cw) = sort { $b <=> $a } map { $sz{$_}[1] - $sz{$_}[0] } @in;
+    if ($x > $x0 && $x + 140 + $cw > 30000) { $x = $x0; $yb = $ybot + 1400 }   # LogicWorks speichert Koordinaten mit 16 Bit
+    my $w = 0; my $y = $yb; my $nnet = 0;
     for my $v (@in) { my ($a0, $a1, $b0, $b1) = @{ $sz{$v} }; my $d = $dev{$v};
       $d->{x} = $x + 140 - $a0; $d->{y} = $y - $b0; $row{$v} = $y; $y += ($b1 - $b0) + 630; $w = $a1 - $a0 if $a1 - $a0 > $w; $nnet += $netsrc{$v} // 0 }
+    $ybot = $y if $y > $ybot;
     $x += $w + 280 + 140 * ($nnet + 1) }
   # Bauteile neu schreiben, ihre Anschluss-Stummel neu berechnen
   my %mv = map { $_ => 1 } @nodes;
@@ -454,7 +472,7 @@ if (@WIRE || @ANB) {
     $n->{groups} = [ (map { $dg[$_] } grep { !$drop{$_} } 0 .. $#dg), { %{ $dg[ $hi[0] ] }, raw => gbuild($T), pins => [ @pins, @keys ] } ];
     $n->{dirty} = 1; $wired++ }
   print "  Leitungen gezeichnet: $wired Netze\n";
-  warn "  Hinweis: nicht gezeichnet (bleiben per Namen verbunden): $_\n" for @fail;
+  warn "  FEHLER nicht gezeichnet (nur per Namen verbunden): $_\n" for @fail; our $NICHT_GEZEICHNET = @fail;
 }
 
 # Netze ohne Namen, die durch Aufteilen mehrere Gruppen haben, brauchen einen Namen
@@ -530,3 +548,6 @@ substr($o, $un->{start}, $un->{end} - $un->{start}) = "(}" . $H->($uid) . ")";
 open my $oh, '>:raw', $out or die "$out: $!\n"; print $oh $o; close $oh;
 printf "geschrieben: %s  (%d Bauteile, %d Netze, naechste Objekt-ID %s)\n", $out, scalar(grep { $dev{$_} } @order), $k, $H->($uid);
 system($^X, "$FindBin::Bin/lw-check.pl", $out);
+
+# Verbindungen muessen gezeichnet sein: blieb bei wire etwas nur per Namen verbunden, ist der Bau fehlgeschlagen
+if (our $NICHT_GEZEICHNET) { warn "FEHLER: $NICHT_GEZEICHNET Netz(e) nur per Namen verbunden. Bauteile anders setzen (Abstand, \@x,y) und neu bauen.\n"; exit 1 }

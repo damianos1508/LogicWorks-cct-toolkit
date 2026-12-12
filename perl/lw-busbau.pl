@@ -53,8 +53,13 @@ sub geo {                                   # Pin-Enden relativ (ungespiegelt) u
     push @p, { no => $i + 1, name => $p->{name}, x => $p->{x} + $v->[0] * $p->{len}, y => $p->{y} + $v->[1] * $p->{len}, px => $p->{x}, py => $p->{y}, side => $side } }
   return @p }
 
+# +5V und Ground: kein Baustein in den Spalten, ihre Netze nicht auf den Bus. Jeder Pin daran bekommt ein eigenes
+# Symbol mit kurzer Leitung (Netz PWR_<Bauteil>_<Pin>), so wie man es von Hand zeichnet.
+my %pwr;
+for my $d (@devs) { my $t = LWcct::type_of($m, $d); next unless $t->{name} =~ /^(\+5V|Ground)$/;
+  for my $i (1 .. @{ $t->{pins} }) { my $n = $pnet{"$d->{id}.$i"} or next; $pwr{$n} = $t->{name} } }
 my (@inner, @portl, @outr);
-for my $d (@devs) { my $t = LWcct::type_of($m, $d); next if $t->{name} eq 'Breakout';
+for my $d (@devs) { my $t = LWcct::type_of($m, $d); next if $t->{name} eq 'Breakout' || $t->{name} =~ /^(\+5V|Ground)$/;
   if ($t->{name} =~ /^Port (In|Bidir)$/) { push @portl, $d } elsif ($t->{name} eq 'Port Out' || $t->{name} eq 'Binary Probe') { push @outr, $d } else { push @inner, $d } }
 my %spalte;   # "/" in --order trennt feste Spalten: --order A,B/C/D,E
 if ($o{order}) { my %rk; my $i = 0; my $g = 0;
@@ -72,7 +77,9 @@ for my $d (@inner) { my $t = LWcct::type_of($m, $d); my @p = grep { $pnet{"$d->{
   my ($yt, $yb) = ((sort { $a <=> $b } @ys)[0] - 210, (sort { $b <=> $a } @ys)[0] + 210);
   my @top = sort { $a->{x} <=> $b->{x} } grep { $_->{side} eq 'O' } @p; my @bot = sort { $a->{x} <=> $b->{x} } grep { $_->{side} eq 'U' } @p;
   my $above = @top ? 280 + @top * 140 : 0; my $below = @bot ? 280 + @bot * 140 : 0;
-  $M{ $d->{id} } = { p => \@p, xl => $xl, xr => $xr, yt => $yt, yb => $yb, top => \@top, bot => \@bot, h => ($yb - $yt) + $above + $below + 490, above => $above } }
+  my %np; $np{ $pwr{ $pnet{"$d->{id}.$_->{no}"} } // '' }++ for @p;   # Platz fuer eigene +5V-Symbole oben, Ground unten
+  $above += 700 if $np{'+5V'}; $below += 700 if $np{Ground};
+  $M{ $d->{id} } = { p => \@p, xl => $xl, xr => $xr, yt => $yt, yb => $yb, top => \@top, bot => \@bot, h => ($yb - $yt) + $above + $below + 490, above => $above, below => $below } }
 
 # ---- Spalten fuellen
 my $K = $o{columns}; my $H = 0; $H += $M{ $_->{id} }{h} for @inner; my $ziel = $H / $K;
@@ -96,6 +103,16 @@ my $brk = sub { my ($bus, $sig, $links) = @_;   # aufeinanderfolgende Pins (Abst
 for my $k (0 .. $#col) {
   my $y = 0; my $x0 = $V[$k] + 350 + 490;
   for my $d (@{ $col[$k] }) { my $g = $M{ $d->{id} }; my $dx = $r70->($x0 - $g->{xl}); my $dy = $r70->($y + $g->{above} - $g->{yt});
+    # Pins an +5V/Ground: eigenes Symbol ueber (+5V) bzw. unter (Ground) dem Baustein, neben der Pin-Spalte versetzt.
+    # Im Kanal zwischen Bus und Baustein wuerde sein Pin-Stummel die Leitungen der Nachbarpins sperren.
+    my (%lokal, %nth);
+    for my $q (grep { $pwr{ $pnet{"$d->{id}.$_->{no}"} // '' } } @{ $g->{p} }) {
+      my $k2 = "$d->{id}.$q->{no}"; my $typ = $pwr{ $pnet{$k2} }; (my $pn = $q->{name}) =~ s/[^A-Za-z0-9_]//g;
+      my $nn = "PWR_$dname{ $d->{id} }_$pn"; $pnet{$k2} = $nn; $lokal{ $q->{no} } = 1; my $i = $nth{"$typ$q->{side}"}++;
+      my $ex = $dx + $q->{x}; my $sx = $q->{side} eq 'R' ? $ex + 140 + 140 * $i : $ex - 140 - 140 * $i;
+      my $sy = $typ eq 'Ground' ? $dy + $g->{yb} + $g->{below} - 560 : $dy + $g->{yt} - $g->{above};
+      $p .= "gate " . ($typ eq 'Ground' ? 'GND' : 'VCC') . "_$dname{ $d->{id} }_$pn $typ $typ=$nn \@$sx,$sy\n" }
+    $g = { %$g, map { ($_ => [ grep { !$lokal{ $_->{no} } } @{ $g->{$_} } ]) } qw(p bot top) } if %lokal;
     $p .= $gate->($d, $dx, $dy);
     my $net = sub { $pnet{"$d->{id}.$_[0]{no}"} };
     my @L = sort { $a->[1] <=> $b->[1] } map { [ $net->($_), $dy + $_->{y} ] } grep { $_->{side} eq 'L' } @{ $g->{p} };

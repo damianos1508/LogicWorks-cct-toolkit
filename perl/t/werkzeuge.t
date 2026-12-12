@@ -1,5 +1,5 @@
 # Tests der Perl-Werkzeuge, nur mit den Beispieldateien dieses Repos.  Aufruf: perl perl/t/werkzeuge.t (auch in mvn test)
-use strict; use warnings; use Test::More; use FindBin; use File::Temp qw(tempdir); use lib "$FindBin::Bin/.."; use LWlib;
+use strict; use warnings; use Test::More; use FindBin; use File::Temp qw(tempdir); use lib "$FindBin::Bin/.."; use LWlib; use LWcct; use Cwd ();
 my $P = "$FindBin::Bin/..";                       # perl/
 my $R = "$P/../src/test/resources";
 my $tmp = tempdir(CLEANUP => 1);
@@ -51,6 +51,12 @@ like $out, qr/--template/, '... und nennt --template';
   ($rc, $out) = lw('-I', $P, '-MLWlib', '-e', 'print join q(|), @LWlib::LIBDIRS');
   like $out, qr/LIBS\|D:\/a\|D:\/b$/, 'LW_LIBDIRS mit ; getrennt'; }
 
+# lw-clf schreibt nicht, solange LogicWorks laeuft (Test: als laufendes Programm gilt perl.exe), und legt keine Datei NUL an
+{ my $alt = Cwd::getcwd(); chdir $tmp;
+  local $ENV{LW_PROGRAMM} = 'perl.exe';
+  my ($r, $o) = lw("$P/lw-clf.pl", q(set), "$tmp/gesperrt.clf", q(HalbAddierer), q(--from), "$R/Volladdierer.cct");
+  isnt $r, 0, 'lw-clf: schreibt nicht, solange das Programm laeuft'; like $o, qr/laeuft/, '... mit Meldung';
+  ok !-e "$tmp/NUL", '... und legt keine Datei NUL an'; chdir $alt }
 # lw-clf: Bibliothek anlegen, dann an Ort und Stelle aendern - alte Fassung bleibt als .bak, keine Reste
 { local $ENV{LW_CLF_TROTZDEM} = 1; my $lib = "$tmp/test.clf";
   ($rc, $out) = lw("$P/lw-clf.pl", q(set), $lib, q(HalbAddierer), q(--from), "$R/Volladdierer.cct");
@@ -154,7 +160,7 @@ passes(put("$tmp/prom2.lwt", "schaltung prom_neu.cct\n$kopf" . "a=0 b=0 -> S=1 C
        "$tmp/prom_neu.cct", '... neuer Inhalt wird gelesen');
 
 # lw-build: Hex-Tastatur und Hex-Anzeige mit offenem Pin bringen LogicWorks beim Laden zum Absturz -> automatisch anschliessen
-SKIP: { skip 'LogicWorks-Bibliotheken fehlen', 16 unless -d $LWlib::LIBDIRS[0];
+SKIP: { skip 'LogicWorks-Bibliotheken fehlen', 31 unless -d $LWlib::LIBDIRS[0];
 put("$tmp/hex.txt", "delete alle\ngate KA Hex Keyboard Q0=k0 Q1=k1 Q2=k2 Q3=k3\ngate DS Hex Display D0=k0 D1=k1 D2=k2\n");
 ($rc, $out) = lw("$P/lw-build.pl", "$tmp/ha_typ.cct", "$tmp/hex.txt", "$tmp/hex.cct");
 like $out, qr{Hex Keyboard wo/STB}, 'lw-build nimmt ohne STB-Anschluss das Hex Keyboard wo/STB' or diag $out;
@@ -180,6 +186,52 @@ is $rc, 0, 'lw-clf list ohne Bibliothek: alle Bibliotheken' or diag $out;
 like $out, qr{^NOT\s.*\bINA OUT$}m, '... mit den Gattern';
 like $out, qr{^Hex Keyboard wo/STB\s.*\bQ0 Q1 Q2 Q3$}m, '... und den Ein-/Ausgabe-Bausteinen';
 like +(lw("$P/lw-clf.pl", q(extract), "$LWlib::LIBDIRS[0]/Simulation Gates.clf", q(NOT), "$tmp/not.bin"))[1], qr/Grundbaustein/, 'extract eines Grundbausteins: klare Meldung';
+# Baustein (Unterschaltung) aus einer eigenen Bibliothek: library + gate, mit dem Symbol aus der Bibliothek
+lw("$P/lw-clf.pl", q(set), "$tmp/eigene.clf", q(HalbAddierer), q(--from), "$R/Volladdierer.cct");
+put("$tmp/eigen.txt", "library $tmp/eigene.clf\ngate SA Binary Switch Q0=a\ngate SB Binary Switch Q0=b\ngate H HalbAddierer a=a b=b sum=s carry=c\n"
+  . "gate PS Binary Probe D0=s\ngate PC Binary Probe D0=c\nanordnen \@0,0\nwire alle\n");
+($rc, $out) = lw("$P/lw-build.pl", "$P/Leer.cct", "$tmp/eigen.txt", "$tmp/eigen.cct");
+is $rc, 0, 'lw-build setzt einen Baustein aus einer eigenen Bibliothek' or diag $out;
+put("$tmp/eigen.lwt", "schaltung eigen.cct\nschritt 20\neingang A SA\neingang B SB\nausgang S PS.D0\nausgang C PC.D0\n"
+  . "A=0 B=0 -> S=0 C=0\nA=0 B=1 -> S=1 C=0\nA=1 B=0 -> S=1 C=0\nA=1 B=1 -> S=0 C=1\n");
+passes("$tmp/eigen.lwt", "$tmp/eigen.cct", '... und er rechnet');
+{ my $m = eval { LWcct::load("$tmp/eigen.cct") }; my ($t) = grep { $_->{name} eq 'HalbAddierer' } values %{ $m ? $m->{types} : {} };
+  my $l = LWlib::load_lib("$tmp/eigene.clf"); my $ln = $l->{types}{HalbAddierer};
+  my $pict = sub { my ($raw, $n) = @_; my $c = LWcct::kid($n, 'c') or return ''; substr($raw, $c->{start}, $c->{end} - $c->{start}) };
+  ok $t && $pict->($m->{raw}, $t->{node}) eq $pict->($l->{raw}, $ln), '... mit dem Symbol aus der Bibliothek' }
+# eigene Positionen @x,y abseits des Rasters: lw-build setzt das Bauteil so, dass seine Pins im 70er-Raster liegen
+put("$tmp/raster.txt", "gate SA Binary Switch Q0=a \@0,0\ngate SB Binary Switch Q0=b \@0,1400\ngate G OR-2 INA=a INB=b OUT=y \@12000,30\n"
+  . "gate V +5V +5V=v \@3705,2210\ngate G2 AND-2 INA=y INB=v OUT=z \@15000,0\ngate P Binary Probe D0=z \@20000,0\nwire alle\n");
+($rc, $out) = lw("$P/lw-build.pl", "$P/Leer.cct", "$tmp/raster.txt", "$tmp/raster.cct");
+unlike $out, qr/nicht im 70er-Raster/, 'lw-build: Pins von Bauteilen an eigenen Positionen liegen im Raster' or diag $out;
+like +(lw("$P/lw-funk.pl", "$tmp/raster.cct"))[1], qr/Summe: 0 Netze per Namen/, '... und alle Netze sind gezeichnet';
+# anordnen bei langen Ketten: alles bleibt in -32768..32767 (LogicWorks speichert 16 Bit) und wird gezeichnet
+put("$tmp/kette.txt", "gate S Binary Switch Q0=k0\n" . join('', map { "gate N$_ NOT INA=k$_ OUT=k" . ($_ + 1) . "\n" } 0 .. 39)
+  . "gate P Binary Probe D0=k40\nanordnen \@0,0\nwire alle\n");
+($rc, $out) = lw("$P/lw-build.pl", "$P/Leer.cct", "$tmp/kette.txt", "$tmp/kette.cct");
+is $rc, 0, 'lange Kette angeordnet' or diag $out;
+unlike $out, qr/KOORDINATE/, '... innerhalb der 16-Bit-Koordinaten' or diag $out;
+like +(lw("$P/lw-funk.pl", "$tmp/kette.cct"))[1], qr/Summe: 0 Netze per Namen/, '... und alles gezeichnet';
+# lw-busbau: +5V und Ground kommen nicht auf den Bus, sondern als eigenes Symbol mit kurzer Leitung an den Pin
+put("$tmp/pwr.txt", "gate SA Binary Switch Q0=a\ngate V +5V +5V=v\ngate G1 AND-2 INA=a INB=v OUT=y\ngate GN Ground Ground=g\n"
+  . "gate G2 OR-2 INA=y INB=g OUT=z\ngate P Binary Probe D0=z\nanordnen \@0,0\nwire alle\n");
+lw("$P/lw-build.pl", "$P/Leer.cct", "$tmp/pwr.txt", "$tmp/pwr.cct");
+($rc, $out) = lw("$P/lw-busbau.pl", "$tmp/pwr.cct", "$tmp/pwr_bus.cct", '--columns', 2);
+is $rc, 0, 'lw-busbau mit +5V und Ground' or diag $out;
+unlike slurp("$tmp/pwr_bus.cct.plan.txt"), qr/^breakout \S+ .*\b[vg]\b/m, '... ihre Netze kommen nicht auf den Bus';
+like +(lw("$P/lw-funk.pl", "$tmp/pwr_bus.cct"))[1], qr/Summe: 0 Netze per Namen/, '... alles gezeichnet';
+put("$tmp/pwr.lwt", "schaltung pwr_bus.cct\nschritt 20\neingang A SA\nausgang Z P.D0\nA=0 -> Z=0\nA=1 -> Z=1\n");
+passes("$tmp/pwr.lwt", "$tmp/pwr_bus.cct", '... und rechnet wie vorher');
+# lw-funk: ein Pin, der nur per Namen an einem Bus-Signal haengt (keine Leitung zu einem Breakout), ist "Funk"
+put("$tmp/busfunk.txt", "bus A 3500\ngate S Binary Switch Q0=x \@0,0\ngate P Binary Probe D0=x \@7000,0\nbreakout A x \@0\n");
+lw("$P/lw-build.pl", "$P/Leer.cct", "$tmp/busfunk.txt", "$tmp/busfunk.cct");
+like +(lw("$P/lw-funk.pl", "$tmp/busfunk.cct"))[1], qr/PER NAMEN.*\bx\b/, 'lw-funk: Pin ohne Leitung zum Bus ist per Namen verbunden';
+# lw-build: findet wire keinen Weg (hier zwei Gatter uebereinander), ist das ein Fehler - nie still per Namen verbinden
+put("$tmp/block.txt", "gate S Binary Switch Q0=a \@0,0\ngate N1 NOT INA=a OUT=b \@2100,0\ngate N2 NOT INA=c OUT=d \@2100,0\n"
+  . "gate S2 Binary Switch Q0=c \@0,1400\ngate P Binary Probe D0=b \@4200,0\ngate P2 Binary Probe D0=d \@4200,1400\nwire alle\n");
+($rc, $out) = lw("$P/lw-build.pl", "$P/Leer.cct", "$tmp/block.txt", "$tmp/block.cct");
+isnt $rc, 0, 'lw-build: nicht zeichenbare Verbindung -> Exit-Code ungleich 0';
+like $out, qr/FEHLER.*nur per Namen/, '... mit klarer Meldung';
 # von Grund auf: 4-Bit-Addierer aus perl/Leer.cct, verdrahtet, alle 512 Faelle
 ($rc, $out) = lw("$P/lw-build.pl", "$P/Leer.cct", "$FindBin::Bin/addierer4.txt", "$tmp/Addierer4.cct");
 is $rc, 0, 'Addierer4 aus Leer.cct gebaut' or diag $out;

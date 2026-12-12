@@ -21,7 +21,10 @@ Alle Befehle laufen im Hauptordner dieses Repos. Fehlt `target/lwcct.jar`: `mvn 
      fertige Schaltung mit `lw-busbau` neu zeichnen). Jedes Signal auf genau einem Bus, nie eine Leitung von
      Breakout zu Breakout. Siehe docs/LOGICWORKS.md, Abschnitt 4.
    - Hilfsnetze eindeutig benennen.
+   - Eigene Bausteine aus einer `.clf`: `library PFAD/meine.clf`, dann `gate H TYPNAME pin=netz ...` wie bei jedem Bauteil.
    - Am Ende `anordnen @0,0`, dann `wire alle`. Wurden Pins an schon gezeichnete Netze gehängt, auch `wire anbinden alle`.
+   - Jede Verbindung wird als Leitung gezeichnet, nie nur per Namen, außer der Nutzer will es ausdrücklich. Findet
+     `wire` keinen Weg, bricht `lw-build` mit FEHLER ab: dann Bauteile weiter auseinander setzen und neu bauen.
 3. **Bauen und fertig machen.** Kein Werkzeug überschreibt seine Eingabe, deshalb über Zwischennamen:
    ```
    perl perl/lw-build.pl perl/Leer.cct plan.txt S_roh.cct
