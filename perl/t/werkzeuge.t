@@ -16,6 +16,15 @@ for my $t (qw(halbaddierer volladdierer)) {
   ($rc, $out) = lw("$P/lw-test.pl", "$FindBin::Bin/$t.lwt", '--quiet');
   is $rc, 0, "lw-test $t.lwt" or diag $out;
 }
+# Teilbereich: nur Schritte 1..2 vergleichen; Fortschritt (LW_FORTSCHRITT_S = Abstand in Sekunden, nur fuer den Test)
+{ local $ENV{LW_FORTSCHRITT_S} = 0;
+  ($rc, $out) = lw("$P/lw-test.pl", "$FindBin::Bin/halbaddierer.lwt", '--schritte', '1-2');
+  is $rc, 0, 'lw-test --schritte 1-2' or diag $out;
+  like $out, qr{ERGEBNIS: 2/2 }, '... vergleicht nur 2 Schritte';
+  unlike $out, qr/^\s+[03]\s/m, '... und zeigt nur diese';
+  like $out, qr/lw-sim: t=\d+ von \d+ \(\d+ %\)/, 'lw-sim meldet Fortschritt' }
+($rc, $out) = lw("$P/lw-test.pl", "$FindBin::Bin/halbaddierer.lwt", '--schritte', '2-9');
+is $rc, 2, 'lw-test --schritte ueber das Ende: Fehler in der Testdatei' or diag $out;
 
 # lw-build: XOR des Halbaddierers loeschen, neu setzen, verbinden und als Leitungen zeichnen
 open my $h, '>', "$tmp/plan.txt" or die; print $h <<'PLAN'; close $h;
@@ -160,7 +169,7 @@ passes(put("$tmp/prom2.lwt", "schaltung prom_neu.cct\n$kopf" . "a=0 b=0 -> S=1 C
        "$tmp/prom_neu.cct", '... neuer Inhalt wird gelesen');
 
 # lw-build: Hex-Tastatur und Hex-Anzeige mit offenem Pin bringen LogicWorks beim Laden zum Absturz -> automatisch anschliessen
-SKIP: { skip 'LogicWorks-Bibliotheken fehlen', 41 unless -d $LWlib::LIBDIRS[0];
+SKIP: { skip 'LogicWorks-Bibliotheken fehlen', 43 unless -d $LWlib::LIBDIRS[0];
 put("$tmp/hex.txt", "delete alle\ngate KA Hex Keyboard Q0=k0 Q1=k1 Q2=k2 Q3=k3\ngate DS Hex Display D0=k0 D1=k1 D2=k2\n");
 ($rc, $out) = lw("$P/lw-build.pl", "$tmp/ha_typ.cct", "$tmp/hex.txt", "$tmp/hex.cct");
 like $out, qr{Hex Keyboard wo/STB}, 'lw-build nimmt ohne STB-Anschluss das Hex Keyboard wo/STB' or diag $out;
@@ -236,6 +245,20 @@ isnt $rc, 0, 'lw-build: Bus ohne Breakout -> Fehler'; like $out, qr/Bus A hat ke
 put("$tmp/po.txt", "gate D Port In PIN1=d\ngate CLK Port In PIN1=clk\ngate V +5V +5V=v\ngate F D Flip Flop wo/SQ/ D=d CLK=clk R/=v Q=q\ngate Q Port Out PIN1=q\nanordnen \@0,0\nwire alle\n");
 ($rc, $out) = lw("$P/lw-build.pl", "$P/Leer.cct", "$tmp/po.txt", "$tmp/po.cct");
 is $rc, 0, 'anordnen mit Port Out: alles gezeichnet' or diag $out;
+# Beispiel Baustein (CLAUDE.md): Innenschaltung -> Bus -> Baustein -> Testschaltung -> Bus -> Blatt -> Pegel -> Test
+{ my $B = "$FindBin::Bin"; my @run = (
+    [ "$P/lw-build.pl", "$P/Leer.cct", "$B/reg8_innen.txt", "$tmp/r8_roh.cct" ],
+    [ "$P/lw-busbau.pl", "$tmp/r8_roh.cct", "$tmp/r8_innen.cct", '--columns', 2 ],
+    [ "$P/lw-baustein.pl", "$P/Leer.cct", "$tmp/r8_innen.cct", 'REG8', "$tmp/r8_typ.cct", '--left', 'LADEN LESEN CLK CLR', '--bidir', 'D7 D6 D5 D4 D3 D2 D1 D0' ],
+    [ "$P/lw-build.pl", "$tmp/r8_typ.cct", "$B/reg8_test.txt", "$tmp/r8_troh.cct" ],
+    [ "$P/lw-busbau.pl", "$tmp/r8_troh.cct", "$tmp/r8_tbus.cct", '--columns', 2 ],
+    [ "$P/lw-blatt.pl", "$tmp/r8_tbus.cct", "$tmp/r8_tblatt.cct" ],
+    [ "$P/lw-pegel.pl", "$tmp/r8_tblatt.cct", "$tmp/Reg8_Test.cct", '--time', 20, '--set', 'CLR=1@0,0@10' ],
+    [ "$P/lw-test.pl", "$B/reg8.lwt", '--circuit', "$tmp/Reg8_Test.cct", '--quiet' ],
+    [ "$P/lw-funk.pl", "$tmp/Reg8_Test.cct", '--inst' ] );
+  my $bad = ''; for my $r (@run) { ($rc, $out) = lw(@$r); if ($rc) { $bad = "$r->[0]: $out"; last } }
+  is $bad, '', 'Beispiel REG8: alle Schritte ohne Fehler';
+  like $out, qr/0 Netze per Namen verbunden, 0 nicht zusammenhaengend/, '... alles als Leitung gezeichnet' }
 # lw-pegel mit Baustein: Pegel der obersten Ebene landen dort, nicht in den gleich nummerierten Netzen des Bausteins
 put("$tmp/sp_innen.txt", "gate D Port In PIN1=d \@0,0\ngate CLK Port In PIN1=clk \@0,700\ngate V +5V +5V=v \@700,1400\n"
   . "gate F D Flip Flop wo/SQ/ D=d CLK=clk R/=v Q=q \@1400,0\ngate Q Port Out PIN1=q \@3500,0\nwire alle\n");

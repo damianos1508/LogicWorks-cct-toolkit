@@ -1,0 +1,22 @@
+# Beispiel Baustein, Teil 3: Test der Testschaltung mit REG8 (Sollwerte aus der Beschreibung in reg8_innen.txt)
+schaltung Reg8_Test.cct                  # Pfad relativ zu dieser Datei; im Repo-Test per --circuit
+schritt 100
+abtasten 95
+eingang SCHREIBEN SCHREIBEN
+eingang K KH,KL                          # zwei Hex-Tastaturen = 8 Bit, hoeherwertige zuerst
+eingang LADEN LADEN
+eingang LESEN LESEN
+eingang CLR CLR
+takt TAKT TAKT 40 60                     # Handtakt: steigende Flanke bei +40
+ausgang BUS AH.D3..D0,AL.D3..D0
+CLR=1                          -> BUS=Z    # niemand treibt den Bus
+CLR=0 LESEN=1                  -> BUS=00   # geloescht
+LESEN=0 SCHREIBEN=1 K=A5 LADEN=1 -> BUS=A5 # laden
+SCHREIBEN=0 LADEN=0            -> BUS=Z
+LESEN=1                        -> BUS=A5   # gespeichert
+LESEN=0 SCHREIBEN=1 K=3C       -> BUS=3C   # ohne LADEN ...
+SCHREIBEN=0 LESEN=1            -> BUS=A5   # ... bleibt A5
+LESEN=0 SCHREIBEN=1 LADEN=1    -> BUS=3C
+SCHREIBEN=0 LADEN=0 LESEN=1    -> BUS=3C
+CLR=1                          -> BUS=00
+CLR=0 LESEN=0                  -> BUS=Z

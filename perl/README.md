@@ -181,6 +181,14 @@ Werte:
 Ausgabe: je Schritt Ist-Werte und „ok“ oder „FEHLER“, am Ende `ERGEBNIS: N/N Schritte richtig`.
 Exit-Code 0 = alles richtig, 1 = Fehler in der Schaltung, 2 = Fehler in der Testdatei.
 
+Lange Tests:
+- `--schritte 500-999` vergleicht nur diese Schritte (Nummern wie in der Ausgabe). Simuliert wird trotzdem ab 0 bis
+  zum letzten, weil der Zustand davon abhängt. Es spart also nur bei frühen Bereichen Zeit.
+- Schneller ist es, die Tabelle in unabhängige Dateien zu teilen, jede mit CLR/Reset am Anfang. Festlegungen teilen
+  sie per `einbinden`.
+- Läuft eine Simulation länger als 30 s, meldet lw-sim auf STDERR den Fortschritt:
+  `lw-sim: t=54960 von 102500 (53 %), noch etwa 25 s`.
+
 ## lw-pfad: kritischer Pfad
 
 ```bash

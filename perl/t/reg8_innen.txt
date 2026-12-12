@@ -1,0 +1,29 @@
+# Beispiel Baustein, Teil 1: Innenschaltung des 8-Bit-Registers REG8 mit Bidir-Datenport (Ablauf: CLAUDE.md)
+# Ports werden die Pins des Bausteins. LADEN=1: steigende CLK-Flanke uebernimmt D. LESEN=1: Register treibt D.
+# EN am Buffer-8 T.S. ist LOW-aktiv (Kreis am Pin), deshalb der Inverter.
+# CLR=1 loescht (asynchron) - noetig, weil Speicher in Bausteinen beim Oeffnen in LogicWorks als X startet.
+gate D7 Port Bidir PIN1=d7
+gate D6 Port Bidir PIN1=d6
+gate D5 Port Bidir PIN1=d5
+gate D4 Port Bidir PIN1=d4
+gate D3 Port Bidir PIN1=d3
+gate D2 Port Bidir PIN1=d2
+gate D1 Port Bidir PIN1=d1
+gate D0 Port Bidir PIN1=d0
+gate LADEN Port In PIN1=laden
+gate LESEN Port In PIN1=lesen
+gate CLK Port In PIN1=clk
+gate CLR Port In PIN1=clr
+gate NCLR NOT INA=clr OUT=nclr
+gate F0 D Flip Flop En wo/SQ/ D=d0 CLK=clk EN=laden R/=nclr Q=q0
+gate F1 D Flip Flop En wo/SQ/ D=d1 CLK=clk EN=laden R/=nclr Q=q1
+gate F2 D Flip Flop En wo/SQ/ D=d2 CLK=clk EN=laden R/=nclr Q=q2
+gate F3 D Flip Flop En wo/SQ/ D=d3 CLK=clk EN=laden R/=nclr Q=q3
+gate F4 D Flip Flop En wo/SQ/ D=d4 CLK=clk EN=laden R/=nclr Q=q4
+gate F5 D Flip Flop En wo/SQ/ D=d5 CLK=clk EN=laden R/=nclr Q=q5
+gate F6 D Flip Flop En wo/SQ/ D=d6 CLK=clk EN=laden R/=nclr Q=q6
+gate F7 D Flip Flop En wo/SQ/ D=d7 CLK=clk EN=laden R/=nclr Q=q7
+gate NLESEN NOT INA=lesen OUT=nlesen
+gate TR Buffer-8 T.S. D0=q0 D1=q1 D2=q2 D3=q3 D4=q4 D5=q5 D6=q6 D7=q7 Q0=d0 Q1=d1 Q2=d2 Q3=d3 Q4=d4 Q5=d5 Q6=d6 Q7=d7 EN=nlesen
+anordnen @0,0
+wire alle

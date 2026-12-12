@@ -60,6 +60,9 @@ Alle Befehle laufen im Hauptordner dieses Repos. Fehlt `target/lwcct.jar`: `mvn 
      `perl perl/lw-pfad.pl Schaltung.cct`. Dann den Clock langsamer stellen oder `schritt`/`abtasten` vergrößern.
    - **Sollwerte aus der Spezifikation berechnen**, nie aus der Simulation abschreiben.
    - `perl perl/lw-test.pl test.lwt` muss `ERGEBNIS: N/N` melden.
+   - Lange Tests (über 1000 Schritte, Minuten): in unabhängige Dateien teilen, jede beginnt mit CLR/Reset, gemeinsame
+     Festlegungen per `einbinden`. Zum schnellen Nachprüfen `--schritte VON-BIS`. Einen langen Lauf einmal im
+     Hintergrund starten und abwarten, nie einen zweiten daneben. Ab 30 s meldet lw-sim den Fortschritt.
 6. **Gegenprobe:** eine Kopie des Bauplans mit einem absichtlichen Fehler bauen (eine Zeile ändern, z. B. einen
    Gatter-Eingang an ein anderes Netz). Derselbe Test muss ihn finden: `lw-test test.lwt --circuit fehler.cct` meldet
    `<<< FEHLER` und endet mit Exit-Code 1.
@@ -69,6 +72,30 @@ Alle Befehle laufen im Hauptordner dieses Repos. Fehlt `target/lwcct.jar`: `mvn 
    schreiben (`C:/voller/Pfad/Schaltung.cct`), sonst gehen die Backslashes verloren. Nur diese Prüfung findet Abstürze beim Laden.
 8. **Dem Nutzer sagen**, was offen ist: was nur simuliert und nicht in LogicWorks geklickt wurde, und Annahmen
    zur Spezifikation (z. B. was eine Lampe bei Subtraktion bedeutet).
+
+## Einen Baustein mit Testschaltung bauen
+
+Vorbild: 8-Bit-Register `REG8` mit Bidir-Datenport, Pläne `perl/t/reg8_innen.txt` und `perl/t/reg8_test.txt`, Test
+`perl/t/reg8.lwt`. Der Repo-Test (`perl/t/werkzeuge.t`) läuft genau diese Kette:
+
+```
+perl perl/lw-build.pl    perl/Leer.cct perl/t/reg8_innen.txt innen_roh.cct       # Innenschaltung mit Ports
+perl perl/lw-busbau.pl   innen_roh.cct innen.cct --columns 2                      # ab ~8 Signalen mit Bus
+perl perl/lw-baustein.pl perl/Leer.cct innen.cct REG8 reg8_typ.cct --left "LADEN LESEN CLK CLR" --bidir "D7 D6 D5 D4 D3 D2 D1 D0"
+perl perl/lw-build.pl    reg8_typ.cct perl/t/reg8_test.txt test_roh.cct          # Testschaltung setzt gate R REG8 ...
+perl perl/lw-busbau.pl   test_roh.cct test_bus.cct --columns 2
+perl perl/lw-blatt.pl    test_bus.cct test_blatt.cct
+perl perl/lw-pegel.pl    test_blatt.cct Reg8_Test.cct --time 20 --set "CLR=1@0,0@10"
+perl perl/lw-test.pl     perl/t/reg8.lwt --circuit Reg8_Test.cct
+```
+
+- Port-Namen der Innenschaltung werden die Pin-Namen. Ihre Reihenfolge am Symbol legen `--left`, `--right` und
+  `--bidir` fest. Bidir-Pins stehen links.
+- Ports gehören nur in die Innenschaltung. Die Testschaltung hat Schalter, Tastaturen und Anzeigen.
+- Ein Bidir-Port braucht innen einen Tri-State-Treiber und außen einen zweiten, der nur bei „Schreiben“ treibt. Sonst
+  meldet lw-sim BUSKONFLIKT. `EN` am `Buffer-8 T.S.` ist LOW-aktiv, `OE/` am `Buffer-4 T.S.` ebenso.
+- Speicher im Baustein braucht einen CLR-Eingang (siehe Schritt 3, lw-pegel).
+- Danach Schritte 4 bis 8 wie oben, für beide Dateien: die Innenschaltung allein und die Testschaltung.
 
 Regeln:
 - `.cct`-Dateien nie von Hand oder mit Texteditoren ändern, nur mit den Werkzeugen. Die Dateien sind binär.

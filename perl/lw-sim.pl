@@ -247,7 +247,11 @@ my ($s0, $sd) = split /,/, $sample;
 # ---------------------------------------------------------------- Lauf
 printf "%6s  %s\n", 't', join('  ', map { sprintf "%-6s", $_->[0] } @W);
 my $last = '';
+# Fortschritt auf STDERR, hoechstens alle 30 s (LW_FORTSCHRITT_S nur fuer den Test); kurze Laeufe melden nichts
+my ($fs, $t0) = ($ENV{LW_FORTSCHRITT_S} // 30, time); my $tf = $t0;
 for my $t (0 .. $T) {
+  if ($t && $t % 20 == 0 && time - $tf >= $fs) { $tf = time;
+    printf STDERR "  lw-sim: t=%d von %d (%d %%)%s\n", $t, $T, 100 * $t / $T, $tf > $t0 ? do { my $r = ($tf - $t0) * ($T - $t) / $t; $r < 90 ? sprintf(', noch etwa %d s', $r) : sprintf(', noch etwa %d min', $r / 60 + 0.5) } : '' }
   my %drv;
   for my $f (@models) { my @o = $f->($t); while (@o) { my ($k, $x) = splice @o, 0, 2; next unless defined $k; push @{ $drv{$k} }, $x } }
   %pv = %v; my %nv;

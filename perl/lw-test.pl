@@ -1,9 +1,10 @@
 #!/usr/bin/perl
 # lw-test: Testablauf aus einer Testdatei (.lwt) mit lw-sim simulieren und Soll mit Ist vergleichen
-#   perl lw-test.pl <test.lwt> [weitere.lwt ...] [--circuit X.cct] [--quiet] [--html DATEI]
+#   perl lw-test.pl <test.lwt> [weitere.lwt ...] [--circuit X.cct] [--quiet] [--html DATEI] [--schritte VON-BIS]
 #     --circuit X.cct   andere Schaltung statt der in der Testdatei (z. B. eine Kopie mit eingebautem Fehler)
 #     --quiet             nur fehlerhafte Schritte und das Ergebnis ausgeben
 #     --html DATEI        Tabelle (Nr, Eingaben, Soll, Ist, OK, Kommentar) als HTML-Ausschnitt schreiben
+#     --schritte VON-BIS  nur diese Schritte vergleichen (Nummern wie in der Ausgabe, ab 0); simuliert wird ab 0 bis BIS
 # Exit-Code 0 = alle Schritte richtig, 1 = mindestens ein Fehler, 2 = Fehler in der Testdatei
 #
 # Aufbau der Testdatei (Zeilen mit # am Anfang und alles ab " # " sind Kommentar):
@@ -27,14 +28,15 @@
 #        0x.. / 0b.. erzwingen die Schreibweise. Soll zusaetzlich: Z = hochohmig, - = egal, binaer auch je Bit (0b1-0).
 use strict; use warnings; use FindBin; use lib $FindBin::Bin; use LWcct; use File::Basename; use File::Spec;
 
-my (@files, $over, $quiet, $html);
+my (@files, $over, $quiet, $html, $range);
 while (@ARGV) { my $o = shift;
   if    ($o eq '--circuit') { $over = shift }
+  elsif ($o eq '--schritte')  { $range = shift // ''; $range =~ /^\d+-\d+$/ or die "--schritte VON-BIS, z. B. --schritte 100-199\n" }
   elsif ($o eq '--quiet')     { $quiet = 1 }
   elsif ($o eq '--html')      { $html = shift }
   elsif ($o =~ /^--/)         { die "Unbekannte Option $o\n" }
   else                        { push @files, $o } }
-die "Aufruf: perl lw-test.pl <test.lwt> [...] [--circuit X.cct] [--quiet] [--html DATEI]\n" unless @files;
+die "Aufruf: perl lw-test.pl <test.lwt> [...] [--circuit X.cct] [--quiet] [--html DATEI] [--schritte VON-BIS]\n" unless @files;
 
 my ($sum_ok, $sum_n, $bad_files, @html) = (0, 0, 0);
 for my $f (@files) {
@@ -148,7 +150,10 @@ sub run_test {
     if ($clk) { $ev{ $clk->{ref} }{ $T0 + $clk->{hoch} } = 1; $ev{ $clk->{ref} }{ $T0 + $clk->{tief} } = 0 } }
 
   my @watch = map { @{ $out{$_}{spec} } } @outorder;
-  my $Tend = $t{start} + @steps * $S;
+  my ($von, $bis) = $range ? split(/-/, $range) : (0, $#steps);
+  die "--schritte $range: die Datei hat die Schritte 0 bis $#steps\n" if $von > $bis || $bis > $#steps;
+  my $n = $bis - $von + 1;
+  my $Tend = $t{start} + ($bis + 1) * $S;
   my @args = ("$FindBin::Bin/lw-sim.pl", $t{cct}, '--time', $Tend, '--sample', ($t{start} + $A0) . ",$S", '--watch', join(',', @watch), @simopt);
   for my $r (sort keys %ev) { push @args, '--set', "$r=" . join(',', map { "$ev{$r}{$_}\@$_" } sort { $a <=> $b } keys %{ $ev{$r} }) }
   open my $p, '-|', $^X, @args or die "lw-sim startet nicht\n"; my @lines = <$p>; close $p;
@@ -158,13 +163,13 @@ sub run_test {
     if (/^\s+t\s/) { $inrows = 1; next }
     if ($inrows && /^\s*(\d+)\s+(.*)$/) { push @rows, [ split ' ', $2 ]; next }
     $inrows = 0; push @notes, $_ if /\S/ }
-  die "lw-sim lieferte " . scalar(@rows) . " Zeilen statt " . scalar(@steps) . "\n" unless @rows >= @steps;
+  die "lw-sim lieferte " . scalar(@rows) . " Zeilen statt " . ($bis + 1) . "\n" unless @rows > $bis;
 
   # vergleichen
-  printf "lw-test: %s  (Schaltung %s, %d Schritte)\n", basename($file), basename($t{cct}), scalar @steps;
+  printf "lw-test: %s  (Schaltung %s, %d Schritte%s)\n", basename($file), basename($t{cct}), scalar @steps, $range ? ", geprueft $von bis $bis" : '';
   my $ok = 0; my $wtxt = 0; $wtxt = length($_->{text}) > $wtxt ? length($_->{text}) : $wtxt for @steps; $wtxt = 30 if $wtxt > 30;
   push @html, "<!-- lw-test " . esc(basename($file)) . " -->\n<tr><th>Nr.</th><th>Eingaben</th><th>Soll</th><th>Ist</th><th>OK</th><th>Kommentar</th></tr>\n";
-  for my $k (0 .. $#steps) { my $st = $steps[$k]; my @act = @{ $rows[$k] }; my %ist; my $i = 0;
+  for my $k ($von .. $bis) { my $st = $steps[$k]; my @act = @{ $rows[$k] }; my %ist; my $i = 0;
     for my $n (@outorder) { my $w = @{ $out{$n}{spec} }; $ist{$n} = [ @act[ $i .. $i + $w - 1 ] ]; $i += $w }
     my @diff;
     for my $x (@{ $st->{exp} }) { my ($n, $v) = @$x; my @s = bits_of($v, scalar @{ $out{$n}{spec} }, "Zeile $st->{ln}, Ausgang $n");
@@ -178,10 +183,10 @@ sub run_test {
     push @html, sprintf "<tr><td>%d</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td class=\"l\">%s</td></tr>\n", $k, esc($st->{text} || 'nichts'), esc($solltxt), esc($isttxt), $good ? '✓' : '✗', esc($st->{com}) }
   print "  Hinweis lw-sim: $_\n" for @notes;
   if ($t{gegen}) {                # Gegenprobe: Schaltung mit eingebautem Fehler, der Test MUSS ihn finden
-    my $found = $ok < @steps;
+    my $found = $ok < $n;
     printf "ERGEBNIS GEGENPROBE: %s (%d von %d Schritten weichen ab)%s\n", $found ? 'Fehler erkannt, Test ist wirksam' : 'Fehler NICHT erkannt',
-      @steps - $ok, scalar @steps, $found ? '' : '  <<< TEST ZU SCHWACH';
+      $n - $ok, $n, $found ? '' : '  <<< TEST ZU SCHWACH';
     return $found ? [ 1, 1 ] : [ 0, 1 ] }
-  printf "ERGEBNIS: %d/%d Schritte richtig%s\n", $ok, scalar @steps, $ok == @steps ? '' : '  <<< FEHLER';
-  [ $ok, scalar @steps ];
+  printf "ERGEBNIS: %d/%d Schritte richtig%s\n", $ok, $n, $ok == $n ? '' : '  <<< FEHLER';
+  [ $ok, $n ];
 }
