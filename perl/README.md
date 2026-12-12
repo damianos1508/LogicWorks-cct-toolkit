@@ -400,6 +400,8 @@ perl perl/lw-pegel.pl EIN.cct AUS.cct --time 120 --set "START=1@0"
   `--time 15 --set "RESET=1@0,0@8" --set "EN=1@0"` speichert Zähler = 0, Reset = 0 und Enable = 1.
 - Ohne Reset einen Wert über die erste Taktflanke laden. Der `Clock` von lw-build beginnt mit 1, die erste steigende
   Flanke kommt bei t = 20: `--time 35 --set "LADEN=1@0,0@25" --set "KB=0@0"`.
+- Nur die oberste Ebene: Flipflops in Bausteinen startet LogicWorks beim Öffnen immer als X, es baut jede Instanz
+  neu (2026-12 auch mit vollständiger Instanzkopie samt Pegeln geprüft). Dafür einen CLR- bzw. Reset-Eingang vorsehen.
 
 ## lw-delay: Verzögerung eintragen
 

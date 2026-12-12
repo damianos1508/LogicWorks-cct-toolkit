@@ -43,6 +43,9 @@ Alle Befehle laufen im Hauptordner dieses Repos. Fehlt `target/lwcct.jar`: `mvn 
      - mit Reset-Eingang einen kurzen Reset-Puls setzen: `--time 15 --set "RESET=1@0,0@8"`;
      - ohne Reset über die erste Taktflanke einen Wert laden. Der `Clock` von lw-build beginnt mit 1, die erste
        steigende Flanke kommt bei t = 20. Also z. B. `--time 35 --set "LADEN=1@0,0@25" --set "KB=0@0"`.
+     - Ausnahme Bausteine (Unterschaltungen): Speicher darin startet in LogicWorks immer als X, lw-pegel wirkt nur
+       auf der obersten Ebene. Solche Bausteine brauchen einen CLR- bzw. Reset-Eingang. Im Bericht sagen, dass man
+       nach dem Öffnen einmal CLR betätigt.
 4. **Prüfen**, immer die fertige Datei, jedes muss ohne Befund sein. Ein Hinweis ist nie „bekannt“ oder normal:
    er zeigt einen Fehler, den man vor dem Weiterbauen behebt.
    - `perl perl/lw-check.pl Schaltung.cct --all` (Verdrahtung)
