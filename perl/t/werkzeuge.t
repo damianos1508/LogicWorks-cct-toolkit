@@ -25,6 +25,10 @@ for my $t (qw(halbaddierer volladdierer)) {
   like $out, qr/lw-sim: t=\d+ von \d+ \(\d+ %\)/, 'lw-sim meldet Fortschritt' }
 ($rc, $out) = lw("$P/lw-test.pl", "$FindBin::Bin/halbaddierer.lwt", '--schritte', '2-9');
 is $rc, 2, 'lw-test --schritte ueber das Ende: Fehler in der Testdatei' or diag $out;
+($rc, $out) = lw("$P/lw-test.pl", "$FindBin::Bin/halbaddierer.lwt", '--schritte', '2-1');
+like $out, qr/erlaubt ist VON <= BIS <= 3 /, 'lw-test --schritte VON > BIS: Meldung nennt den letzten Schritt';
+($rc, $out) = lw("$P/lw-test.pl", "$FindBin::Bin/halbaddierer.lwt", '--schritte', '3-3');
+like $out, qr{ERGEBNIS: 1/1 }, 'lw-test --schritte: nur der letzte Schritt';
 
 # lw-build: XOR des Halbaddierers loeschen, neu setzen, verbinden und als Leitungen zeichnen
 open my $h, '>', "$tmp/plan.txt" or die; print $h <<'PLAN'; close $h;

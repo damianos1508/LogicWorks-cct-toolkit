@@ -151,7 +151,7 @@ sub run_test {
 
   my @watch = map { @{ $out{$_}{spec} } } @outorder;
   my ($von, $bis) = $range ? split(/-/, $range) : (0, $#steps);
-  die "--schritte $range: die Datei hat die Schritte 0 bis $#steps\n" if $von > $bis || $bis > $#steps;
+  die "--schritte $range: erlaubt ist VON <= BIS <= $#steps (letzter Schritt dieser Datei)\n" if $von > $bis || $bis > $#steps;
   my $n = $bis - $von + 1;
   my $Tend = $t{start} + ($bis + 1) * $S;
   my @args = ("$FindBin::Bin/lw-sim.pl", $t{cct}, '--time', $Tend, '--sample', ($t{start} + $A0) . ",$S", '--watch', join(',', @watch), @simopt);
