@@ -16,9 +16,11 @@ Alle Befehle laufen im Hauptordner dieses Repos. Fehlt `target/lwcct.jar`: `mvn 
      LogicWorks installiert sein.
    - Typ- und Pinnamen nachsehen, nicht raten: `perl perl/lw-clf.pl list` listet alle Bauteile mit ihren Pins
      (z. B. `NOT` → `INA OUT`, `D Flip Flop wo/SQ/` → `D CLK R/ Q`, `Clock` → `Q0`).
+     Register mit Laden: `Reg-8` hat kein Enable. Dafür je Bit `D Flip Flop En wo/SQ/` (`D CLK EN R/ Q`) nehmen.
    - Jeden Pin anschließen. Unbenutzte Gatter-Eingänge an +5V oder Ground.
    - Ab etwa 8 Signalen, die gemeinsam zwischen Blöcken laufen, einen Bus verwenden (`bus`, `breakout`, oder die
-     fertige Schaltung mit `lw-busbau` neu zeichnen). Jedes Signal auf genau einem Bus, nie eine Leitung von
+     fertige Schaltung mit `lw-busbau` neu zeichnen). Faustregel für lw-busbau: etwa 8 Bausteine je Spalte;
+     Bausteine eines Bits (z. B. Register-Bit und Volladdierer) in dieselbe Spalte. Jedes Signal auf genau einem Bus, nie eine Leitung von
      Breakout zu Breakout. Siehe docs/LOGICWORKS.md, Abschnitt 4.
    - Hilfsnetze eindeutig benennen.
    - Eigene Bausteine aus einer `.clf`: `library PFAD/meine.clf`, dann `gate H TYPNAME pin=netz ...` wie bei jedem Bauteil.
@@ -51,6 +53,8 @@ Alle Befehle laufen im Hauptordner dieses Repos. Fehlt `target/lwcct.jar`: `mvn 
    - Kombinatorisch möglichst alle Eingangsfälle, bei vielen Fällen die Tabelle mit einem kleinen Skript erzeugen.
    - Mit eigenem `Clock`: `schritt 20`, `start 10`, `abtasten 19`, ein Schritt je Takt. Ohne Clock einen Handtakt mit
      `takt` (perl/README.md, lw-test).
+   - Lange Gatterketten (z. B. Übertrag über 8 Bit) brauchen länger als ein Takt von 20. Die Laufzeit zeigt
+     `perl perl/lw-pfad.pl Schaltung.cct`. Dann den Clock langsamer stellen oder `schritt`/`abtasten` vergrößern.
    - **Sollwerte aus der Spezifikation berechnen**, nie aus der Simulation abschreiben.
    - `perl perl/lw-test.pl test.lwt` muss `ERGEBNIS: N/N` melden.
 6. **Gegenprobe:** eine Kopie des Bauplans mit einem absichtlichen Fehler bauen (eine Zeile ändern, z. B. einen
