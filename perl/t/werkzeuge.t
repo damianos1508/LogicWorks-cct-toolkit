@@ -160,7 +160,7 @@ passes(put("$tmp/prom2.lwt", "schaltung prom_neu.cct\n$kopf" . "a=0 b=0 -> S=1 C
        "$tmp/prom_neu.cct", '... neuer Inhalt wird gelesen');
 
 # lw-build: Hex-Tastatur und Hex-Anzeige mit offenem Pin bringen LogicWorks beim Laden zum Absturz -> automatisch anschliessen
-SKIP: { skip 'LogicWorks-Bibliotheken fehlen', 31 unless -d $LWlib::LIBDIRS[0];
+SKIP: { skip 'LogicWorks-Bibliotheken fehlen', 37 unless -d $LWlib::LIBDIRS[0];
 put("$tmp/hex.txt", "delete alle\ngate KA Hex Keyboard Q0=k0 Q1=k1 Q2=k2 Q3=k3\ngate DS Hex Display D0=k0 D1=k1 D2=k2\n");
 ($rc, $out) = lw("$P/lw-build.pl", "$tmp/ha_typ.cct", "$tmp/hex.txt", "$tmp/hex.cct");
 like $out, qr{Hex Keyboard wo/STB}, 'lw-build nimmt ohne STB-Anschluss das Hex Keyboard wo/STB' or diag $out;
@@ -212,6 +212,8 @@ put("$tmp/kette.txt", "gate S Binary Switch Q0=k0\n" . join('', map { "gate N$_ 
 is $rc, 0, 'lange Kette angeordnet' or diag $out;
 unlike $out, qr/KOORDINATE/, '... innerhalb der 16-Bit-Koordinaten' or diag $out;
 like +(lw("$P/lw-funk.pl", "$tmp/kette.cct"))[1], qr/Summe: 0 Netze per Namen/, '... und alles gezeichnet';
+($rc, $out) = lw("$P/lw-busbau.pl", "$tmp/kette.cct", "$tmp/kette_bus.cct", q(--columns), 1);
+isnt $rc, 0, q(lw-busbau: zu hoch fuer LogicWorks -> Fehler statt Datei); like $out, qr/mehr Spalten/, q(... mit Rat);
 # lw-busbau: +5V und Ground kommen nicht auf den Bus, sondern als eigenes Symbol mit kurzer Leitung an den Pin
 put("$tmp/pwr.txt", "gate SA Binary Switch Q0=a\ngate V +5V +5V=v\ngate G1 AND-2 INA=a INB=v OUT=y\ngate GN Ground Ground=g\n"
   . "gate G2 OR-2 INA=y INB=g OUT=z\ngate P Binary Probe D0=z\nanordnen \@0,0\nwire alle\n");
@@ -222,6 +224,14 @@ unlike slurp("$tmp/pwr_bus.cct.plan.txt"), qr/^breakout \S+ .*\b[vg]\b/m, '... i
 like +(lw("$P/lw-funk.pl", "$tmp/pwr_bus.cct"))[1], qr/Summe: 0 Netze per Namen/, '... alles gezeichnet';
 put("$tmp/pwr.lwt", "schaltung pwr_bus.cct\nschritt 20\neingang A SA\nausgang Z P.D0\nA=0 -> Z=0\nA=1 -> Z=1\n");
 passes("$tmp/pwr.lwt", "$tmp/pwr_bus.cct", '... und rechnet wie vorher');
+# lw-busbau: erste Spalte nur mit Quellen (keine Pins nach links) -> erste Buslinie ohne Breakout; der Bus muss trotzdem entstehen
+($rc, $out) = lw("$P/lw-busbau.pl", "$tmp/pwr.cct", "$tmp/pwr_ord.cct", '--columns', 3, '--order', 'SA/G1/G2');
+is $rc, 0, 'lw-busbau --order mit Quellen-Spalte' or diag $out;
+unlike +(lw("$P/lw-check.pl", "$tmp/pwr_ord.cct"))[1], qr/Breakout\)\.Bus/, '... alle Breakouts haengen am Bus';
+# lw-build: eine Buslinie ohne Breakout ist ein Fehler im Bauplan, nie still weglassen
+put("$tmp/leerbus.txt", "bus A 0\nbus B 3500\ngate S Binary Switch Q0=x \@700,0\ngate P Binary Probe D0=x \@7000,0\nbreakout B x \@0\nbreakout B x \@700 links\nbusjoin A B 1400\nwire alle\n");
+($rc, $out) = lw("$P/lw-build.pl", "$P/Leer.cct", "$tmp/leerbus.txt", "$tmp/leerbus.cct");
+isnt $rc, 0, 'lw-build: Bus ohne Breakout -> Fehler'; like $out, qr/Bus A hat keine Breakouts/, '... mit Meldung';
 # lw-funk: ein Pin, der nur per Namen an einem Bus-Signal haengt (keine Leitung zu einem Breakout), ist "Funk"
 put("$tmp/busfunk.txt", "bus A 3500\ngate S Binary Switch Q0=x \@0,0\ngate P Binary Probe D0=x \@7000,0\nbreakout A x \@0\n");
 lw("$P/lw-build.pl", "$P/Leer.cct", "$tmp/busfunk.txt", "$tmp/busfunk.cct");

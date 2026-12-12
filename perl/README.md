@@ -343,6 +343,8 @@ perl perl/lw-busbau.pl EIN.cct AUS.cct [--columns N] [--order A,B/C,D] [--output
 
 - Die Bausteine stehen in N Spalten, dazwischen senkrechte Buslinien. Unten werden die Linien zu einem Bus verbunden.
 - Jeder Pin bekommt einen Breakout auf seiner Höhe.
+- Eine Buslinie ohne Breakout (z. B. eine Spalte nur mit Schaltern) entfällt. Wird der Aufbau höher oder breiter als
+  LogicWorks speichern kann (32767), bricht lw-busbau mit Fehler ab: dann mehr Spalten.
 - +5V und Ground kommen nicht auf den Bus. Jeder Pin daran bekommt ein eigenes Symbol über (+5V) bzw. unter (Ground)
   seinem Baustein, mit einer kurzen Leitung.
 - Port In links außen, Port Out und Anzeigen rechts außen.

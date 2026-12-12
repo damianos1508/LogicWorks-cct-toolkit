@@ -518,6 +518,7 @@ my $busline = sub {                   # eine senkrechte Buslinie: (Segmente, x0,
   $seg .= defined $jy ? "(=" . join(' ', map { $H->($_) } $x, $iv[-1][1], $x, $jy) . ")" : "(=(G2000)" . join(' ', map { $H->($_) } $x, $iv[-1][1], $x, $yb) . ")";
   for my $i (1 .. $#iv) { $seg .= "(=" . join(' ', map { $H->($_) } $x, $iv[ $i - 1 ][1], $x, $iv[$i][0]) . ")" }
   return ($seg, \@it, $x, $yt, $x, defined $jy ? $jy : $yb) };
+for my $bu (values %BUS) { die "Bus $bu->{name} hat keine Breakouts\n" unless @{ $bu->{items} } }   # sonst fiele der ganze (verbundene) Bus still weg
 for my $bu (sort { $a->{name} cmp $b->{name} } values %BUS) {
   next if $bu->{joined} || !@{ $bu->{items} };
   my ($seg, $it, @bb) = $busline->($bu, $bu->{jy}); my @all = @$it; my $nm = $bu->{name};

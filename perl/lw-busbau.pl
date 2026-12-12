@@ -140,7 +140,10 @@ else {
 for my $d (@outr) { if ($yr > $ymax && $yl < $yr) { my $t = LWcct::type_of($m, $d); if ($t->{name} eq 'Binary Probe') { $p .= $outer->($d, 'V0', $V[0], $yl, 1); $yl += $PA; next } }
   $p .= $outer->($d, "V$K", $V[-1], $yr, 0); $yr += $PA } }
 my ($jy) = sort { $b <=> $a } $ymax, $yl, $yr; $jy = $r70->($jy + 700);
-$p .= "busjoin " . join(' ', map { "V$_" } 0 .. $#V) . " $jy\nwire alle\nwire anbinden alle\n";
+die sprintf("Aufbau zu gross fuer LogicWorks (Hoehe %d, Breite %d, Grenze 32767): mehr Spalten (--columns) bzw. --order anders aufteilen\n", $jy, $V[-1]) if $jy > 32000 || $V[-1] > 32000;
+my %voll = map { ($_ => 1) } $p =~ /^breakout (V\d+) /mg;   # Buslinie ohne Breakout (z. B. Spalte nur mit Quellen) weglassen
+$p =~ s/^bus (V\d+) .*\n/$voll{$1} ? $& : ""/mge; my @J = grep { $voll{"V$_"} } 0 .. $#V;
+$p .= (@J > 1 ? "busjoin " . join(" ", map { "V$_" } @J) . " $jy\n" : "") . "wire alle\nwire anbinden alle\n";
 my $plan = $o{plan} // "$out.plan.txt"; open my $h, '>', $plan or die "$plan: $!\n"; print $h $p; close $h;
 printf "Plan: %s (%d Bausteine in %d Spalten, %d Ports/Proben, Hoehe %d)\n", $plan, scalar @inner, $K, @portl + @outr, $jy;
 exit 0 if $o{'plan-only'};
