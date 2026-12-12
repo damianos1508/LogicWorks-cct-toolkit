@@ -388,6 +388,8 @@ perl perl/lw-pegel.pl EIN.cct AUS.cct --time 120 --set "START=1@0"
   Schalterstellung gespeichert.
 - Flipflops starten als X. Für einen definierten Anfang einen Reset-Puls geben, der vor T wieder endet:
   `--time 15 --set "RESET=1@0,0@8" --set "EN=1@0"` speichert Zähler = 0, Reset = 0 und Enable = 1.
+- Ohne Reset einen Wert über die erste Taktflanke laden. Der `Clock` von lw-build beginnt mit 1, die erste steigende
+  Flanke kommt bei t = 20: `--time 35 --set "LADEN=1@0,0@25" --set "KB=0@0"`.
 
 ## lw-delay: Verzögerung eintragen
 

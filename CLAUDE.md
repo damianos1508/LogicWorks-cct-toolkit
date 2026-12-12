@@ -33,9 +33,11 @@ Alle Befehle laufen im Hauptordner dieses Repos. Fehlt `target/lwcct.jar`: `mvn 
    - `lw-blatt` passt das Zeichenblatt an.
    - `lw-pegel` speichert einen Anfangszustand. Sonst liefern nie umgelegte Schalter in LogicWorks Z, siehe
      docs/LOGICWORKS.md. `--set` nimmt Bauteilnamen von Schaltern und Hex-Tastaturen. `--time`: lang genug, dass
-     alle Gatter durchgerechnet sind (100 reicht für Schaltnetze; mit Takt mindestens eine Periode). Die Meldung
-     „unbekannt (X), nicht gespeichert“ für Stummel ist normal. Mit Flipflops einen kurzen Reset-Puls setzen, damit
-     sie nicht als X starten: `--time 15 --set "RESET=1@0,0@8"` (Beispiel in perl/README.md, lw-pegel).
+     alle Gatter durchgerechnet sind (100 reicht für Schaltnetze). Die Meldung „unbekannt (X), nicht gespeichert“
+     für Stummel ist normal. Flipflops starten als X:
+     - mit Reset-Eingang einen kurzen Reset-Puls setzen: `--time 15 --set "RESET=1@0,0@8"`;
+     - ohne Reset über die erste Taktflanke einen Wert laden. Der `Clock` von lw-build beginnt mit 1, die erste
+       steigende Flanke kommt bei t = 20. Also z. B. `--time 35 --set "LADEN=1@0,0@25" --set "KB=0@0"`.
 4. **Prüfen**, immer die fertige Datei, jedes muss ohne Befund sein:
    - `perl perl/lw-check.pl Schaltung.cct --all` (Verdrahtung)
    - `java -jar target/lwcct.jar check Schaltung.cct` (Leitungsenden am Pin)
