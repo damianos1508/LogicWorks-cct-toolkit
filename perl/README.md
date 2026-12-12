@@ -9,6 +9,8 @@ LogicWorks selbst braucht man nur für:
 - Bauteile, die `lw-build` neu aus den LogicWorks-Bibliotheken holt.
 
 Alle Beispiele laufen im Hauptordner des Repos mit den Dateien aus `src/test/resources/` und `perl/t/`.
+GROSS geschriebene Dateinamen (`EIN.cct`, `AUS.cct`, `ZIEL.cct`, `LIB.clf`, `SCHALTUNG.cct` …) sind Platzhalter für eigene
+Dateien, `[…]` ist optional.
 
 | Skript | Zweck |
 |---|---|

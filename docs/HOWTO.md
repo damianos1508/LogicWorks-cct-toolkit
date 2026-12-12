@@ -2,6 +2,9 @@
 
 Schritt-für-Schritt-Rezepte. Jedes Beispiel ist mit den Beispieldateien in `src/test/resources` ausprobiert
 (`Halbaddierer.cct`, `DFF3BitZaehler.cct`); die Ausgaben unten sind echte Ausgaben.
+Die Befehle laufen im Hauptordner des Repos. Zum Nachmachen die beiden Dateien vorher dorthin kopieren:
+`cp src/test/resources/Halbaddierer.cct src/test/resources/DFF3BitZaehler.cct .`
+Für eine eigene Schaltung statt `Halbaddierer.cct` deren Pfad einsetzen.
 
 - [1. Installieren und bauen](#1-installieren-und-bauen)
 - [2. Eine Schaltung ansehen (`info`)](#2-eine-schaltung-ansehen-info)

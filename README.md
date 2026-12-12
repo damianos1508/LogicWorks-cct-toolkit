@@ -25,7 +25,7 @@ Voraussetzungen: JDK 21+, Maven 3.9+. Optional für die Verilog-Simulation: Icar
 git clone https://github.com/damianos1508/LogicWorks-cct-toolkit.git
 cd LogicWorks-cct-toolkit
 mvn package                                        # Tests + target/lwcct.jar
-java -jar target/lwcct.jar info Halbaddierer.cct   # erster Blick in eine Schaltung
+java -jar target/lwcct.jar info src/test/resources/Halbaddierer.cct   # Beispielschaltung aus dem Repo
 ```
 
 ## Bauen
@@ -41,12 +41,15 @@ Teil davon simuliert; ohne iverilog werden diese Tests übersprungen.
 
 ## Kommandozeile
 
+`SCHALTUNG.cct` steht für den Pfad zur eigenen Schaltung, die anderen GROSS geschriebenen Namen für frei
+wählbare Ausgabedateien. Zum Ausprobieren: `src/test/resources/Halbaddierer.cct`.
+
 ```
-java -jar target/lwcct.jar info    Halbaddierer.cct            # Typen, Bauteile, Netze, Busse
-java -jar target/lwcct.jar check   Halbaddierer.cct            # Leitungsenden am Pin (alle Ebenen), Exit 1 bei Befund
-java -jar target/lwcct.jar write   Halbaddierer.cct kopie.cct  # über das Modell neu schreiben (bytegleich)
-java -jar target/lwcct.jar svg     Halbaddierer.cct bild.svg   # Übersichtsbild, dazu bild.TYP.svg je Unterschaltung
-java -jar target/lwcct.jar verilog Halbaddierer.cct ha.v       # strukturelle Verilog-Netzliste
+java -jar target/lwcct.jar info    SCHALTUNG.cct               # Typen, Bauteile, Netze, Busse
+java -jar target/lwcct.jar check   SCHALTUNG.cct               # Leitungsenden am Pin (alle Ebenen), Exit 1 bei Befund
+java -jar target/lwcct.jar write   SCHALTUNG.cct KOPIE.cct     # über das Modell neu schreiben (bytegleich)
+java -jar target/lwcct.jar svg     SCHALTUNG.cct BILD.svg      # Übersichtsbild, dazu BILD.TYP.svg je Unterschaltung
+java -jar target/lwcct.jar verilog SCHALTUNG.cct NETZ.v        # strukturelle Verilog-Netzliste
 ```
 
 Ohne Ausgabedatei schreiben `svg` und `verilog` auf die Standardausgabe. `write` überschreibt nie die
@@ -55,7 +58,7 @@ Eingabedatei. Exit-Code 0 = ok, 1 = Fehler (z. B. kaputte Datei) oder Befund bei
 ## Bibliothek
 
 ```java
-Cct c = Cct.read(Path.of("Volladdierer.cct"));
+Cct c = Cct.read(Path.of("SCHALTUNG.cct")              // Pfad zur eigenen Schaltung);
 for (Cct.Device d : c.top().devices())
     System.out.println(d.id() + " " + c.typeOf(d).name() + " " + d.name());
 
@@ -63,10 +66,10 @@ Cct.Type ha = c.types().get("48 1");          // Typschlüssel "Gruppe Index"
 Cct.Circuit inner = c.circuitOf(ha);          // Innenschaltung einer Unterschaltung
 
 c.top().devices().get(1).nameNode().setStr("A_IN");   // Änderung über den Knoten
-c.write(Path.of("Volladdierer_neu.cct"));              // alles andere bleibt bytegleich
+c.write(Path.of("NEU.cct"));                       // alles andere bleibt bytegleich
 
 String svg = SvgExport.toSvg(c, c.top());
-String v   = VerilogExport.toVerilog(c, "Volladdierer");
+String v   = VerilogExport.toVerilog(c, "Modulname");
 ```
 
 | Klasse | Aufgabe |
