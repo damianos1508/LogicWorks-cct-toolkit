@@ -18,7 +18,8 @@ Eine Datei ist **ein** binärsicherer S-Ausdruck. Ein Record ist
 '(' Tag Inhalt ')'
 ```
 
-- **Tag** = genau 1 Byte direkt nach `(`, z. B. `F`, `8`, `<`, `B`, oder ein Byte ≥ 0x80 (`\x83`, `\x88`, …).- **Inhalt** = beliebige Folge aus Text (Atome) und Kind-Records, auch gemischt: `(94(7…)(7…))` hat das Atom `4`
+- **Tag** = genau 1 Byte direkt nach `(`, z. B. `F`, `8`, `<`, `B`, oder ein Byte ≥ 0x80 (`\x83`, `\x88`, …).
+- **Inhalt** = beliebige Folge aus Text (Atome) und Kind-Records, auch gemischt: `(94(7…)(7…))` hat das Atom `4`
   und zwei Kinder. Leerzeichen trennen Atome. **[Test: NodeTest]**
 - **Zahlen** sind hexadezimal in Großbuchstaben, negative mit `-`: `(W8C -460)` = (140, −1120). **[geprüft]**
   Koordinaten sind 16 Bit: generierte Dateien schreiben −25076 auch als `9E0C`, und Positionen am Rand laufen
