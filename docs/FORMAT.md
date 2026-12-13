@@ -18,8 +18,7 @@ Eine Datei ist **ein** binärsicherer S-Ausdruck. Ein Record ist
 '(' Tag Inhalt ')'
 ```
 
-- **Tag** = genau 1 Byte direkt nach `(`, z. B. `F`, `8`, `<`, `B`, oder ein Byte ≥ 0x80 (`\x83`, `\x88`, …).
-- **Inhalt** = beliebige Folge aus Text (Atome) und Kind-Records, auch gemischt: `(94(7…)(7…))` hat das Atom `4`
+- **Tag** = genau 1 Byte direkt nach `(`, z. B. `F`, `8`, `<`, `B`, oder ein Byte ≥ 0x80 (`\x83`, `\x88`, …).- **Inhalt** = beliebige Folge aus Text (Atome) und Kind-Records, auch gemischt: `(94(7…)(7…))` hat das Atom `4`
   und zwei Kinder. Leerzeichen trennen Atome. **[Test: NodeTest]**
 - **Zahlen** sind hexadezimal in Großbuchstaben, negative mit `-`: `(W8C -460)` = (140, −1120). **[geprüft]**
   Koordinaten sind 16 Bit: generierte Dateien schreiben −25076 auch als `9E0C`, und Positionen am Rand laufen
@@ -34,7 +33,8 @@ Eine Datei ist **ein** binärsicherer S-Ausdruck. Ein Record ist
   ISO-8859-1-Zeichen und schreibt es unverändert zurück.
 - **Nachspann**: Hinter dem Ende des äußersten Records können Restbytes stehen. Gesehen in eigenen Bibliotheken:
   LogicWorks überschreibt die Datei offenbar, ohne sie zu kürzen, sodass das Ende einer älteren, längeren
-  Fassung stehen bleibt. Alles nach dem ersten vollständigen Top-Record wird ungelesen mitgeschrieben. **[Test: NodeTest, RoundTripTest]**
+  Fassung stehen bleibt. Alles nach dem ersten vollständigen Top-Record wird ungelesen mitgeschrieben, in Java wie in Perl.
+  **[Test: NodeTest, RoundTripTest, werkzeuge.t]**
 
 **Bytegenauer Round-Trip:** Parsen und Schreiben ergibt für alle Korpusdateien dieselben Bytes. Beim Schreiben
 wird die Längenangabe eines geänderten Strings neu berechnet. **[Test: RoundTripTest]**
@@ -232,7 +232,8 @@ Beispiel (Netz 1 aus `Halbaddierer.cct`):
 
 **Gruppe** `(? (G Flags)? (z uid) (Z Rahmen) (\x83(G151106|G141106)(g "Name))? (= Stück)… (> Anschluss)…)`
 
-**Leitungsstück** `(= (G Flags)? x1 y1 x2 y2)`, Punkte aufsteigend sortiert, Länge 0 wird abgelehnt (0x3231).
+**Leitungsstück** `(= (G Flags)? x1 y1 x2 y2)`, Punkte aufsteigend sortiert, Länge 0 ist ungültig: LogicWorks
+überspringt es beim Öffnen mit der Warnung „unrecognized data items were skipped … Code 3231“. **[geprüft]**
 
 | Flag | Bedeutung |
 |---|---|
