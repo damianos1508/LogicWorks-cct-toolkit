@@ -6,7 +6,15 @@ Dieses Repo liest, prüft, simuliert und erzeugt Schaltungen für **LogicWorks 4
 
 ## Eine Schaltung bauen
 
-Alle Befehle laufen im Hauptordner dieses Repos. Fehlt `target/lwcct.jar`: `mvn -q package -DskipTests`.
+Alle Befehle laufen im Hauptordner dieses Repos. Fehlt `target/lwcct.jar`, zuerst `mvn -q package -DskipTests`:
+ohne sie prüft `lw-check` nicht, ob Leitungen am Pin enden.
+
+Vor dem Bauen:
+- **Ablageort:** Ergebnisse nie in diesem Repo ablegen, sondern dort, wo der Nutzer es sagt. Sagt er nichts, fragen.
+- **Abgabe, Aufgabe, Praktikum:** Dann gibt es meist ein Aufgabenblatt mit festen Vorgaben. Erst danach fragen, nicht
+  selbst eine Spezifikation erfinden.
+- Fehlt sonst etwas (Bitbreite, Bedienelemente), sinnvoll annehmen und die Annahmen am Ende nennen.
+- Nur in den Ordnern suchen, die der Nutzer nennt, nicht auf der ganzen Festplatte.
 
 1. **Spezifikation klären:** Eingänge, Ausgänge, Bedienelemente (Hex Keyboard, Binary Switch, Anzeige, Lampe) oder
    Ports, wenn die Schaltung später ein Baustein werden soll.
@@ -48,8 +56,8 @@ Alle Befehle laufen im Hauptordner dieses Repos. Fehlt `target/lwcct.jar`: `mvn 
        nach dem Öffnen einmal CLR betätigt.
 4. **Prüfen**, immer die fertige Datei, jedes muss ohne Befund sein. Ein Hinweis ist nie „bekannt“ oder normal:
    er zeigt einen Fehler, den man vor dem Weiterbauen behebt.
-   - `perl perl/lw-check.pl Schaltung.cct --all` (Verdrahtung)
-   - `java -jar target/lwcct.jar check Schaltung.cct` (Leitungsenden am Pin)
+   - `perl perl/lw-check.pl Schaltung.cct --all` (Verdrahtung und, mit `target/lwcct.jar`, Leitungsenden am Pin auf
+     allen Ebenen). Die Ausgabe muss `Leitungsenden am Pin: ok` enthalten, nicht `NICHT geprueft`.
    - `perl perl/lw-funk.pl Schaltung.cct` (nichts nur per Namen verbunden; Bus-Signale über Breakouts sind erlaubt)
 5. **Testen:** eine `.lwt`-Testdatei schreiben, Vorbild `perl/t/addierer4.lwt`.
    - Die Zeile `schaltung` auf die eigene Datei setzen (Pfad relativ zur `.lwt`).
@@ -72,6 +80,13 @@ Alle Befehle laufen im Hauptordner dieses Repos. Fehlt `target/lwcct.jar`: `mvn 
    schreiben (`C:/voller/Pfad/Schaltung.cct`), sonst gehen die Backslashes verloren. Nur diese Prüfung findet Abstürze beim Laden.
 8. **Dem Nutzer sagen**, was offen ist: was nur simuliert und nicht in LogicWorks geklickt wurde, und Annahmen
    zur Spezifikation (z. B. was eine Lampe bei Subtraktion bedeutet).
+
+## Eine Schaltung untersuchen („geht nicht“)
+
+1. Die Prüfungen aus Schritt 4 und 7 laufen lassen, mit `--all`, also auch in allen Bausteinen. Eine Leitung neben dem
+   Pin findet nur `lw-check` mit `lwcct.jar`: `lw-sim` rechnet dann trotzdem richtig, LogicWorks verbindet sie aber nicht.
+2. Ohne Befund nach dem Symptom fragen (welcher Schalter, welche Anzeige, was erwartet, was passiert), dann dort suchen.
+3. Den Fehler mit Stelle nennen (Bauteil, Pin, Ebene) und eine korrigierte Kopie anbieten, nie das Original ändern.
 
 ## Einen Baustein mit Testschaltung bauen
 

@@ -8,7 +8,7 @@
 use strict; use warnings; use FindBin; use lib $FindBin::Bin; use LWcct;
 my @a = grep { !/^--/ } @ARGV; my $rand = 700; for (my $i = 0; $i < @ARGV; $i++) { $rand = $ARGV[$i + 1] if $ARGV[$i] eq '--margin' }
 @a = (); for (my $i = 0; $i < @ARGV; $i++) { if ($ARGV[$i] eq '--margin') { $i++; next } push @a, $ARGV[$i] }
-my ($in, $out) = @a; die "Aufruf: perl lw-blatt.pl <ein.cct> <aus.cct> [--margin 700]\n" unless $out; die "Ausgabe darf nicht die Eingabe sein\n" if lc $in eq lc $out;
+my ($in, $out) = @a; die "Aufruf: perl lw-blatt.pl <ein.cct> <aus.cct> [--margin 700]\n" unless $out; LWcct::nicht_ueberschreiben($out, $in);
 my $m = LWcct::load($in); my $c = $m->{top}; my $s = $m->{raw};
 my ($x0, $y0, $x1, $y1) = (1e9, 1e9, -1e9, -1e9);
 my $grow = sub { my ($x, $y) = @_; $x0 = $x if $x < $x0; $x1 = $x if $x > $x1; $y0 = $y if $y < $y0; $y1 = $y if $y > $y1 };

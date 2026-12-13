@@ -13,8 +13,10 @@ sub load {
   return load_raw($s, $file);
 }
 sub load_raw {                                 # Modell aus Rohtext (z. B. nach einer Aenderung im Speicher)
-  my ($s, $file) = @_;
-  my $m = { file => $file, raw => $s, root => parse($s) };
+  my ($s, $file) = @_; my $wo = $file // 'Eingabe';
+  die "$wo: keine LogicWorks-Datei (beginnt nicht mit (F)\n" unless $s =~ /^\(F/;
+  my $root = eval { parse($s) } or die "$wo: $@";
+  my $m = { file => $file, raw => $s, root => $root };
   build_model($m);
   return $m;
 }
@@ -37,11 +39,18 @@ sub parse {
         my $len = hex $2; $pos += length($1) + length($2) + 2;
         $node->{str} = substr($s, $pos, $len); $pos += $len;
       }
+      die "Laengenangabe reicht ueber das Dateiende (Byte $node->{start})\n" if $pos > $L;
       $cur = $node; next;
     }
-    if ($c eq ')') { $cur->{end} = $pos + 1; $cur = $cur->{parent} // $root; $pos++; next; }
+    if ($c eq ')') {
+      die "')' ohne passende '(' (Byte $pos)\n" if $cur == $root;
+      $cur->{end} = $pos + 1; $cur = $cur->{parent}; $pos++;
+      # Ende des ersten Datensatzes: Restbytes dahinter (in echten Bibliotheken alte Reste) nicht deuten, wie die Java-Bibliothek
+      if ($cur == $root) { $root->{atoms} .= substr($s, $pos); last }
+      next }
     $cur->{atoms} .= $c; $pos++;
   }
+  die "Record '$cur->{tag}' nicht geschlossen (Byte $L)\n" unless $cur == $root;
   return $root;
 }
 
@@ -54,6 +63,11 @@ sub hxs  { my $v = shift; $v < 0 ? sprintf("-%X", -$v) : sprintf("%X", $v) }
 sub walk { my ($n, $cb) = @_; $cb->($n); walk($_, $cb) for @{ $n->{kids} } }
 sub raw  { my ($m, $n) = @_; substr($m->{raw}, $n->{start}, $n->{end} - $n->{start}) }
 sub normkey { join ' ', split ' ', ($_[0] // '') }
+# Werkzeuge schreiben immer eine neue Datei; gleich ist auch ./NAME, Ordner/../NAME oder andere Gross-/Kleinschreibung
+sub nicht_ueberschreiben {
+  my $out = shift; require Cwd; require File::Basename;
+  my $abs = sub { my $d = Cwd::abs_path(File::Basename::dirname($_[0])) // return lc $_[0]; lc "$d/" . File::Basename::basename($_[0]) };
+  die "Ausgabe darf nicht die Eingabe sein\n" if grep { defined && $abs->($_) eq $abs->($out) } @_ }
 
 # ---------------------------------------------------------------- Modell
 sub build_model {

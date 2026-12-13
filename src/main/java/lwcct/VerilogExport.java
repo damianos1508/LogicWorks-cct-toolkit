@@ -50,6 +50,11 @@ public final class VerilogExport {
         return v.out.toString();
     }
 
+    /** One-line comment; line breaks in names from the file would end it and start code. */
+    static String comment(String text) {
+        return "// " + text.replaceAll("\\R", " ") + "\n";
+    }
+
     /** Verilog identifier for a LogicWorks name: plain if possible, else escaped ({@code \R/ }). */
     static String id(String name) {
         if (name.matches("[A-Za-z_][A-Za-z0-9_$]*") && !KEYWORDS.contains(name)) return name;
@@ -101,7 +106,7 @@ public final class VerilogExport {
             String inst = "d" + d.id();
             while (!taken.add(inst)) inst += "_";   // nets may be called d1, d2 too
             if (t == null) {
-                body.add("// " + inst + ": unknown type " + d.typeKey());
+                body.add(comment(inst + ": unknown type " + d.typeKey()).stripTrailing());
                 continue;
             }
             if (t.pins().stream().anyMatch(p -> p.code() == 7)) continue;   // breakout
@@ -162,8 +167,8 @@ public final class VerilogExport {
         } else {
             List<String> ids = PartModels.pinIds(t);
             String behaviour = PartModels.body(t);
-            StringBuilder sb = new StringBuilder("\n// LogicWorks library part \"" + t.name().replace("\n", " ") + "\""
-                    + (behaviour == null ? ": behaviour not modelled" : "") + "\n");
+            StringBuilder sb = new StringBuilder("\n" + comment("LogicWorks library part \"" + t.name() + "\""
+                    + (behaviour == null ? ": behaviour not modelled" : "")));
             sb.append("module ").append(name).append(" (").append(String.join(", ", ids)).append(");\n");
             for (int i = 0; i < ids.size(); i++)
                 sb.append("  ").append(direction(t.pins().get(i).code())).append(' ').append(ids.get(i)).append(";\n");

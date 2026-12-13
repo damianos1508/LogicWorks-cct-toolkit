@@ -310,4 +310,35 @@ SKIP: { my $ps = `powershell -NoProfile -Command "1" 2>&1`; skip 'keine PowerShe
 sub lw_ps { my $chk = put("$tmp/syntax.ps1", q{param($f) $e = $null; [void][System.Management.Automation.Language.Parser]::ParseFile($f, [ref]$null, [ref]$e); $e.Count});
   my $o = `powershell -NoProfile -ExecutionPolicy Bypass -File "$chk" "$_[0]" 2>&1`; ($?, $o) }
 
+# Leitungsenden neben dem Pin: lw-check laesst sie von lwcct.jar pruefen (lw-sim merkt so etwas nicht, LogicWorks schon)
+{ local $ENV{LWCCT_JAR} = "$tmp/fehlt.jar";
+  ($rc, $out) = lw("$P/lw-check.pl", "$R/Volladdierer.cct");
+  is $rc, 0, 'lw-check ohne lwcct.jar: kein Fehler';
+  like $out, qr/Leitungsenden NICHT geprueft.*mvn -q package/, '... aber deutlicher Hinweis, was fehlt' or diag $out }
+SKIP: { skip 'target/lwcct.jar fehlt', 3 unless -e "$P/../target/lwcct.jar";
+  ($rc, $out) = lw("$P/lw-check.pl", "$R/Volladdierer_Port_versetzt.cct");
+  is $rc, 1, 'lw-check: Leitung neben dem Pin ist ein Befund';
+  like $out, qr/\[b\] Port In Pin PIN1: -1190,-490 statt -1400,-490/, '... auch in der Innenschaltung, mit Stelle' or diag $out;
+  like +(lw("$P/lw-check.pl", "$R/Volladdierer.cct"))[1], qr/Leitungsenden am Pin: ok/, '... und sauber ohne Befund' }
+
+# Kaputte Dateien: Fehler mit Meldung statt eines leeren Modells, das lw-check als "ohne Befund" durchwinkt
+{ my $ha = slurp("$R/Halbaddierer.cct");
+  for ([leer => ''], [muell => "Muell\0kein cct"], [abgeschnitten => substr($ha, 0, 300)], [ueberlang => qq{(F(gFFFF "x))}]) {
+    my ($n, $s) = @$_; open my $h, '>:raw', "$tmp/$n.cct" or die; print $h $s; close $h;
+    ($rc, $out) = lw("$P/lw-check.pl", "$tmp/$n.cct");
+    isnt $rc, 0, "lw-check $n.cct: Fehler";
+    like $out, qr/keine LogicWorks-Datei|nicht geschlossen|Dateiende/, "... mit Meldung" or diag $out }
+  # Restbytes hinter dem Datensatz (so in echten Bibliotheken) gehoeren nicht zum Modell, wie in der Java-Bibliothek
+  my @typen = map { join ',', sort keys %{ LWcct::load_raw($_, 'x')->{types} } } $ha, $ha . qq{000)(g9 "961438326))(8(jA "Altlast   )(U99 99)))};
+  is $typen[1], $typen[0], 'Restbytes nach dem Datensatz (mit Typ darin) kommen nicht ins Modell' }
+
+# Ausgabe = Eingabe (auch als ./NAME geschrieben): kein Werkzeug ueberschreibt seine Eingabe
+{ my $in = put("$tmp/ein.cct", slurp("$R/Halbaddierer.cct")); (my $same = $in) =~ s{/([^/]+)$}{/./$1};
+  for my $c (["lw-build.pl", $in, "$FindBin::Bin/reg8_innen.txt", $same], ["lw-blatt.pl", $in, $same], ["lw-delay.pl", $in, $same, '--type', 'XOR-2'],
+             ["lw-pegel.pl", $in, $same, '--time', 10], ["lw-prom.pl", $in, "$R/MULT_PROM.hex", 'P', $same],
+             ["lw-baustein.pl", $in, "$R/Volladdierer.cct", 'VA', $same], ["lw-einsetzen.pl", $in, 'VA', "$R/Volladdierer.cct", $same]) {
+    ($rc, $out) = lw("$P/$c->[0]", @$c[1 .. $#$c]);
+    like $out, qr/Ausgabe darf nicht die Eingabe sein/, "$c->[0]: Ausgabe = Eingabe abgelehnt" or diag $out }
+  is slurp($in), slurp("$R/Halbaddierer.cct"), '... und die Eingabe ist unveraendert' }
+
 done_testing;

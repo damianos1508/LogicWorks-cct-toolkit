@@ -10,7 +10,7 @@
 use strict; use warnings; use FindBin; use lib $FindBin::Bin; use LWcct; use LWlib;
 my @a; my %o;
 for (my $i = 0; $i < @ARGV; $i++) { if ($ARGV[$i] =~ /^--(template|template-type|outputs|inputs|order)$/) { $o{$1} = $ARGV[++$i] } else { push @a, $ARGV[$i] } }
-my ($zf, $hex, $NAME, $out) = @a; die "Aufruf: perl lw-prom.pl <ziel.cct> <daten.hex> <NAME> <aus.cct> [--replace | --new --outputs \"..\"]\n" unless $out;
+my ($zf, $hex, $NAME, $out) = @a; die "Aufruf: perl lw-prom.pl <ziel.cct> <daten.hex> <NAME> <aus.cct> [--replace | --new --outputs \"..\"]\n" unless $out; LWcct::nicht_ueberschreiben($out, $zf, $hex);
 my $H = \&LWcct::hxs;
 # --new: PROM-Typ ohne Vorlage erzeugen - Wortbreite = Zahl der Ausgaenge, eigene Pin-Namen, Symbol wie lw-baustein.
 #   perl lw-prom.pl <ziel.cct> <daten.hex> <NAME> <aus.cct> --new --outputs "B0 B1 .." [--inputs "In0 In1 .."] [--order "Bk .."]

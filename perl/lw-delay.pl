@@ -12,7 +12,7 @@ use strict; use warnings; use FindBin; use lib $FindBin::Bin; use LWcct;
 my @a = grep { !/^--/ } @ARGV; my ($in, $out) = @a; my %o;
 for (my $i = 0; $i < @ARGV; $i++) { $o{$1} = $ARGV[++$i] if $ARGV[$i] =~ /^--(type|rule)$/ }
 die "Aufruf: perl lw-delay.pl <in.cct> <out.cct> --type NAME[,NAME] [--rule ge|N]\n" unless $out && $o{type};
-die "Ausgabe darf nicht die Eingabe sein\n" if lc $in eq lc $out;
+LWcct::nicht_ueberschreiben($out, $in);
 my $regel = $o{rule} // 'ge'; my %typ = map { $_ => 1 } split /,/, $o{type};
 my $m = LWcct::load($in);
 sub stufen { my ($tn, $inv) = @_;

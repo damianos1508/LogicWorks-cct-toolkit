@@ -25,7 +25,7 @@ use strict; use warnings; use FindBin; use lib $FindBin::Bin; use LWcct; use LWl
 
 my ($in, $plan, $out) = @ARGV;
 die "Aufruf: perl lw-build.pl <ein.cct> <bauplan.txt> <aus.cct>\n" unless $out;
-die "Ausgabe darf nicht die Eingabe sein\n" if lc $in eq lc $out;
+LWcct::nicht_ueberschreiben($out, $in, $plan);
 my $m = LWcct::load($in);
 our (@BRK, %BKEY, %BUS, %pinlabel, @WIRE, $LAYOUT, %FIRST, @ANB);   # Breakout-Signallisten, Signalliste -> Typschluessel, Busse, Pin -> Signalname
 
@@ -50,7 +50,9 @@ sub kbd { my ($tn, @pins) = @_; return ($tn eq q{Hex Keyboard} && !grep { uc($_)
     open my $h, '>:raw', "$dir/vorher.cct" or die "$dir: $!\n"; print $h $m->{raw}; close $h;
     for my $c (["$FindBin::Bin/lw-clf.pl", 'extract', $l->{file}, $tn, "$dir/innen.cct"],
                ["$FindBin::Bin/lw-baustein.pl", "$dir/vorher.cct", "$dir/innen.cct", $tn, "$dir/nachher.cct", '--symbol', $l->{file}]) {
-      my $o = qx{"$^X" @{[ map { qq("$_") } @$c ]} 2>&1}; die "Baustein $tn aus $l->{file}: $o" if $? }
+      # ohne Shell: Typ- und Dateinamen kommen aus Bauplan und Bibliothek, ein " oder & darin darf nichts ausfuehren
+      open my $p, '-|', $^X, @$c or die "Baustein $tn: $!\n"; my $o = do { local $/; <$p> } // ''; close $p;
+      die "Baustein $tn aus $l->{file} fehlgeschlagen $o\n" if $? }
     open $h, '<:raw', "$dir/nachher.cct" or die "$dir: $!\n"; local $/; $m = LWcct::load_raw(scalar <$h>, $in); close $h;
     printf "  Baustein aus Bibliothek uebernommen: %s aus %s\n", $tn, $l->{file};
     @order = grep { $_ ne $tn } @order }

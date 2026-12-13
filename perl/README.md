@@ -93,8 +93,12 @@ perl perl/lw-check.pl src/test/resources/Volladdierer.cct --all
 | `BUS-BRUECKE`     | Eine Leitung verbindet zwei Breakouts (gleicher oder anderer Bus): eine zweite, gleichwertige Verbindung. |
 | `KOORDINATE`      | Ein Teil liegt außerhalb -32768..32767. LogicWorks speichert 16 Bit und verliert dort beim Speichern Leitungen. |
 
-Exit-Code 1, wenn etwas gefunden wurde. Ob Leitungsenden genau an den Pins sitzen, prüft
-`java -jar target/lwcct.jar check DATEI.cct` (siehe [../README.md](../README.md)).
+Danach prüft `lw-check` mit `target/lwcct.jar`, ob die Leitungsenden genau an den Pins sitzen, auf allen Ebenen
+(`Leitungsenden am Pin: ok` oder die Stellen). Eine Leitung neben dem Pin rechnet `lw-sim` richtig, LogicWorks
+verbindet sie aber nicht. Fehlt die jar, steht dort `Leitungsenden NICHT geprueft`; bauen mit
+`mvn -q package -DskipTests`. Eine andere jar: Umgebungsvariable `LWCCT_JAR`.
+
+Exit-Code 1, wenn etwas gefunden wurde.
 
 ## lw-offen und lw-funk
 

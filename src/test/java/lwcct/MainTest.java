@@ -33,6 +33,14 @@ class MainTest {
     }
 
     @Test
+    void missingFileOrFolderGetsAClearMessage(@TempDir Path dir) {
+        assertEquals(1, run("info", dir.resolve("gibtsnicht.cct").toString()));
+        assertTrue(err.toString(StandardCharsets.UTF_8).contains("nicht gefunden"), err.toString(StandardCharsets.UTF_8));
+        assertEquals(1, run("info", dir.toString()));
+        assertTrue(err.toString(StandardCharsets.UTF_8).contains("ist ein Ordner"), err.toString(StandardCharsets.UTF_8));
+    }
+
+    @Test
     void checkCleanFile() {
         assertEquals(0, run("check", ha()));
         assertTrue(out().contains("ok"), out());

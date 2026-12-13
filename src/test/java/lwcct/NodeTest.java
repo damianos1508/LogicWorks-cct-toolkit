@@ -34,6 +34,14 @@ class NodeTest {
     }
 
     @Test
+    void absurdNestingIsAFormatErrorNotAStackOverflow() {
+        String s = "(F" + "(a".repeat(100_000) + ")".repeat(100_001);
+        CctFormatException e = assertThrows(CctFormatException.class, () -> parse(s));
+        assertTrue(e.getMessage().contains("verschachtelt"), e.getMessage());
+        assertDoesNotThrow(() -> write(parse("(F" + "(a".repeat(200) + ")".repeat(201))));
+    }
+
+    @Test
     void lengthPrefixedStringMayContainParens() {
         Node g = parse("(g3 \"a)b)").kid('g');
         assertEquals("a)b", g.str());

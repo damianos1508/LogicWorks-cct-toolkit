@@ -15,6 +15,7 @@ import java.util.regex.Pattern;
 public final class Node {
     private static final Pattern BLOB = Pattern.compile("^([0-9A-F]+) ");
     private static final Pattern LIB_BLOB = Pattern.compile("^([0-9A-F]+)\"");
+    static final int MAX_DEPTH = 1000;
     private static final Pattern STRING = Pattern.compile("^( ?)([0-9A-F]+) \"");
 
     /** Tag byte; {@code '\0'} for the document root, which has no parentheses. */
@@ -48,6 +49,8 @@ public final class Node {
                 cur.parts.add(n);
                 pos = n.readPayload(s, pos + 2);
                 stack.add(n);
+                // real files nest under 20 deep; the writer and the model recurse, so stop absurd input here
+                if (stack.size() > MAX_DEPTH) throw new CctFormatException("zu tief verschachtelt (ueber " + MAX_DEPTH + " Ebenen)", pos);
             } else if (c == ')') {
                 if (stack.size() == 1) throw new CctFormatException("')' ohne passende '('", pos);
                 stack.removeLast();

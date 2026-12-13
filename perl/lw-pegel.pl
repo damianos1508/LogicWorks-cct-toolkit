@@ -14,6 +14,7 @@
 use strict; use warnings; use FindBin; use lib $FindBin::Bin; use LWcct;
 my ($in, $out, @opt) = @ARGV;
 die "Aufruf: perl lw-pegel.pl <ein.cct> <aus.cct> --time T [--set REF=V\@T,...]\n" unless $in && $out && @opt;
+LWcct::nicht_ueberschreiben($out, $in);
 my ($T) = join(' ', @opt) =~ /--time (\d+)/ or die "--time T fehlt\n";
 
 my $m = LWcct::load($in); my $raw = $m->{raw};

@@ -80,4 +80,11 @@ for my $c (@{ $m->{circuits} }) {
   print "== $c->{owner}: ", (@msg ? scalar(@msg) . " Hinweise" : "keine Auffaelligkeiten"), "\n";
   print "  $_\n" for @msg; $total += @msg;
 }
+# Leitungsenden am Pin (alle Ebenen) prueft die Java-Bibliothek. Ohne diese Pruefung bleibt eine Leitung neben dem Pin
+# unentdeckt: lw-sim verbindet ueber die Netze und rechnet richtig, LogicWorks verbindet ueber die Lage und nicht.
+my $jar = $ENV{LWCCT_JAR} // "$FindBin::Bin/../target/lwcct.jar";
+my ($jp, @j); @j = map { s/\s+\z//r } <$jp> if -e $jar && open($jp, '-|', 'java', '-jar', $jar, 'check', $file);
+if (@j && $j[-1] =~ /: ok$/) { print "== Leitungsenden am Pin: ok\n" }
+elsif (@j && $j[-1] =~ /(\d+) Leitungsenden nicht am Pin/) { print "== Leitungsenden am Pin: $1 Hinweise\n"; print "  $_\n" for @j[0 .. $#j - 1]; $total += $1 }
+else { print "== Leitungsenden NICHT geprueft: $jar fehlt oder java laeuft nicht. Bauen: mvn -q package -DskipTests\n" }
 exit($total ? 1 : 0);

@@ -16,6 +16,7 @@ my @a = grep { !/^--/ } @ARGV; my %opt; for (my $i = 0; $i < @ARGV; $i++) { $opt
 @a = (); for (my $i = 0; $i < @ARGV; $i++) { if ($ARGV[$i] =~ /^--/) { $i++; next } push @a, $ARGV[$i] }
 my ($zf, $bf, $NAME, $out) = @a;
 die "Aufruf: perl lw-baustein.pl <ziel.cct> <block.cct> <NAME> <aus.cct> [--left \"..\"] [--right \"..\"]\n" unless $out;
+LWcct::nicht_ueberschreiben($out, $zf, $bf);
 die "Ausgabe darf nicht die Zieldatei sein\n" if lc $zf eq lc $out;
 my $T = LWcct::load($zf); my $B = LWcct::load($bf);
 # Bauteilnummern lueckenlos machen (1..N): LogicWorks liest die Instanzkopie einer Unterschaltung nur, wenn die Bauteile

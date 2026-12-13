@@ -64,6 +64,12 @@ class VerilogExportTest {
         assertEquals("\\a_b ", VerilogExport.id("a b"));
     }
 
+    @Test
+    void namesInCommentsCannotStartANewLine() {
+        assertEquals("// x\n", VerilogExport.comment("x"));
+        assertEquals("// AND-2 $finish; endmodule\n", VerilogExport.comment("AND-2\n$finish;\r\nendmodule"));
+    }
+
     static java.util.stream.Stream<Path> files() throws IOException {
         return RoundTripTest.files().filter(p -> p.toString().toLowerCase().endsWith(".cct"));
     }

@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.stream.Collectors;
 
@@ -56,8 +57,11 @@ public final class Main {
                 default -> emit(VerilogExport.toVerilog(cct, in.getFileName().toString().replaceFirst("\\.[^.]*$", "")), target, out);
             }
             return 0;
+        } catch (NoSuchFileException e) {   // its message is only the path
+            err.println(e.getFile() + ": nicht gefunden");
+            return 1;
         } catch (IOException | RuntimeException e) {
-            err.println(in + ": " + e.getMessage());
+            err.println(in + ": " + (Files.isDirectory(in) ? "ist ein Ordner, keine Datei" : e.getMessage()));
             return 1;
         }
     }

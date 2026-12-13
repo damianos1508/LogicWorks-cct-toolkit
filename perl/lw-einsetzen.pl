@@ -15,6 +15,7 @@ use strict; use warnings; use FindBin; use lib $FindBin::Bin; use LWcct; use LWl
 
 my ($hf, $typ, $xf, $out) = @ARGV;
 die "Aufruf: perl lw-einsetzen.pl <huelle.cct> <Typname> <innen.cct> <aus.cct>\n" unless $out;
+LWcct::nicht_ueberschreiben($out, $hf, $xf);
 die "Ausgabe darf keine Eingabe sein\n" if grep { lc $_ eq lc $out } $hf, $xf;
 my $H = LWcct::load($hf); my $X = LWcct::load($xf);
 my ($T) = grep { $_->{name} eq $typ } values %{ $H->{types} } or die "Typ '$typ' nicht in $hf\n";

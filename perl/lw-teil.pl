@@ -12,7 +12,7 @@ use strict; use warnings; use FindBin; use lib $FindBin::Bin; use LWcct; use Fil
 
 my ($in, $typ, $plan, $out) = @ARGV;
 die "Aufruf: perl lw-teil.pl <ein.cct> <Typname> <bauplan.txt> <aus.cct>\n" unless $out;
-die "Ausgabe darf nicht die Eingabe sein\n" if lc $in eq lc $out;
+LWcct::nicht_ueberschreiben($out, $in);
 my $m = LWcct::load($in);
 my ($t) = grep { $_->{name} eq $typ } values %{ $m->{types} } or die "Typ '$typ' nicht gefunden\n";
 my $tE = LWcct::kid($t->{node}, 'E') or die "Typ '$typ' enthaelt keine Schaltung\n";
