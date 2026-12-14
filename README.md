@@ -114,6 +114,10 @@ Entwickelt testgetrieben. Jede Formatregel in `FORMAT.md` hat einen Test, der si
 
 ## Lizenz
 
-Nicht-kommerzielle Nutzung (Studium, Lehre, Forschung) ist frei. In größeren Arbeiten wie Abschlussarbeiten,
-Veröffentlichungen oder Lehrmaterial muss das Repo genannt werden. Kommerzielle Nutzung nur mit schriftlicher
-Erlaubnis. Der verbindliche Text steht in [LICENSE](LICENSE).
+Nicht-kommerzielle Nutzung (Studium, Lehre, Forschung) ist frei. In jeder Arbeit, die abgegeben, veröffentlicht
+oder weitergegeben wird (Abgaben, Abschlussarbeiten, Veröffentlichungen, Lehrmaterial), muss das Repo genannt
+werden. Kommerzielle Nutzung nur mit schriftlicher Erlaubnis. Der verbindliche Text steht in [LICENSE](LICENSE).
+
+**Abgaben und Prüfungen:** Ob du das Toolkit für eine Abgabe oder Prüfung verwenden darfst, legen deine
+Prüfungsordnung und deine Lehrenden fest, nicht dieses Repo. Wenn du es verwendest, nenne es in der Abgabe
+(LICENSE, Abschnitt 3c). Das Repo enthält keine Lösungen zu Kursaufgaben.
