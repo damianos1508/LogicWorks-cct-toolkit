@@ -278,7 +278,8 @@ final class Pict {
             return;
         }
         String corners = family == ROUND_RECT ? String.format(" rx=\"%d\" ry=\"%d\"", cornerWidth / 2, cornerHeight / 2) : "";
-        out.append(String.format("<rect x=\"%d\" y=\"%d\" width=\"%d\" height=\"%d\"%s%s/>", r[0], r[1], width, height, corners, style));
+        out.append(String.format("<rect x=\"%d\" y=\"%d\" width=\"%d\" height=\"%d\"%s%s/>",
+                r[0], r[1], width, height, corners, style));
     }
 
     /** QuickDraw arc: angle 0 = 12 o'clock, positive = clockwise. Frame = open arc, the others = pie wedge. */
@@ -314,6 +315,7 @@ final class Pict {
             if (i > 0) points.append(' ');
             points.append(lastPolygon[i]).append(',').append(lastPolygon[i + 1]);
         }
-        out.append(verb == FRAME ? "<polyline" : "<polygon").append(" points=\"").append(points).append('"').append(style).append("/>");
+        out.append(verb == FRAME ? "<polyline" : "<polygon")
+                .append(" points=\"").append(points).append('"').append(style).append("/>");
     }
 }

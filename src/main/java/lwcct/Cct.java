@@ -256,7 +256,8 @@ public final class Cct {
     }
 
     private static Pin pin(Node p, int number) {
-        Node name = p.kid('h'), position = p.kid('W'), code = p.kid(TAG_PIN_CODE), length = p.kid(TAG_PIN_LENGTH), inverted = p.kid('G');
+        Node name = p.kid('h'), position = p.kid('W'), inverted = p.kid('G');
+        Node code = p.kid(TAG_PIN_CODE), length = p.kid(TAG_PIN_LENGTH);
         Point at = position == null ? new Point(0, 0) : point(position);
         return new Pin(number, name == null ? "?" : string(name), at.x, at.y,
                 code == null ? Pin.INPUT : Node.hex(code.atoms()), direction(p.kid('I')),

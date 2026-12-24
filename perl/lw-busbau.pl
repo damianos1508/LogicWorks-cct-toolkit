@@ -1,7 +1,8 @@
 #!/usr/bin/perl
 # lw-busbau: oberste Ebene einer Schaltung mit einem Bus neu zeichnen (gleiche Netzliste)
 #
-#   perl lw-busbau.pl EIN.cct AUS.cct [--columns N] [--order NAME,NAME,...] [--plan DATEI]
+#   perl lw-busbau.pl EIN.cct AUS.cct [--columns N] [--order NAME,NAME,...] [--plan DATEI] [--plan-only 1]
+#                     [--output-line 1] [--port-spacing N]
 #
 # Aufbau (Kamm-Bus): N Spalten mit Bausteinen, zwischen und neben den Spalten senkrechte Buslinien V0..VN,
 # unten waagrecht zu EINEM Bus verbunden. Jeder Pin bekommt einen Breakout genau auf seiner Hoehe:
@@ -13,138 +14,389 @@
 # unbenannte Bauteile bekommen Namen (Typkuerzel + Nummer). Gedrehte Bauteile werden ungedreht neu gesetzt.
 # --order legt die Reihenfolge der Bausteine fest (Namen bzw. #id der Eingabe, Rest danach); Spalten werden der
 # Reihe nach gleichmaessig gefuellt. "/" in --order setzt feste Spaltengrenzen (A,B/C/D,E = 3 Spalten).
-# --output-line 1: Port Out/Proben an eigener Buslinie ganz rechts, Ports auf beiden Seiten. --port-spacing N (Standard 490).
-use strict; use warnings; use FindBin; use lib $FindBin::Bin; use LWcct;
+# --plan DATEI: Bauplan fuer lw-build hierhin schreiben (Standard AUS.cct.plan.txt); --plan-only 1: nur den Plan.
+# --output-line 1: Port Out/Proben an eigener Buslinie ganz rechts, Ports auf beiden Seiten.
+# --port-spacing N: Abstand der Ports untereinander (Standard 490).
+use strict;
+use warnings;
+use FindBin;
+use lib $FindBin::Bin;
+use List::Util qw(max min sum0);
+use LWcct;
 
-my ($in, $out, @a) = @ARGV; die "Aufruf: perl lw-busbau.pl EIN.cct AUS.cct [--columns N] [--order A,B,..] [--plan DATEI]\n" unless $in && $out;
-my %o = (columns => 1); while (@a) { my $k = shift @a; $k =~ s/^--// or die "Option $k?\n"; $o{$k} = shift @a }
-my $m = LWcct::load($in); my ($c) = grep { $_->{owner} eq 'top' } @{ $m->{circuits} };
-my $G = 70; my $r70 = sub { my $v = shift; $G * int(($v + ($v >= 0 ? $G / 2 : -$G / 2)) / $G) };
+use constant {
+  SIGNAL_SPACING => 140,    # Abstand der Signale an einem Breakout und der Reihen ueber/unter einem Baustein
+  BUS_GAP        => 840,    # Buslinie bis Baustein: 350 Breakout + 490 Leitung
+  PART_GAP       => 490,    # Abstand zweier Bausteine einer Spalte
+  PART_MARGIN    => 210,    # Koerper ueber den obersten Pin hinaus
+  ROW_MARGIN     => 280,    # Baustein bis zur ersten Reihe der Pins oben/unten
+  SUPPLY_SPACE   => 700,    # Platz fuer eigene +5V- bzw. Ground-Symbole
+  OUTPUT_GAP     => 1750,   # letzte Spalte bis zur eigenen Ausgangslinie
+  LARGEST        => 32_000, # LogicWorks speichert Koordinaten mit 16 Bit
+};
+my %SHORT_NAME = ('Binary Probe' => 'P', 'AND-2' => 'AND', 'OR-2' => 'OR', 'NOT' => 'NOT', 'Ground' => 'GND', '+5V' => 'VCC');
+my %SIDE       = (2 => 'left', R => 'right', 1 => 'bottom', 0 => 'top');
 
-# ---- Netze: Name je Pin
-my (%pnet, %used);
-$used{ $_->{name} }++ for grep { defined $_->{name} && $_->{name} ne '' } @{ $c->{nets} };
-for my $n (@{ $c->{nets} }) {
-  my $nm = $n->{name}; $nm = undef if defined $nm && ($nm eq '' || $nm eq '-');
-  unless (defined $nm) {
-    my ($port) = grep { my $t = LWcct::type_of($m, $c->{dev}{ $_->{dev} }); $t && $t->{name} =~ /^Port / } @{ $n->{pins} };
-    my $cand = $port ? $c->{dev}{ $port->{dev} }{name} : undef; $cand = "N$n->{id}" if !defined $cand || $used{$cand};
-    $nm = $cand; $used{$nm}++ }
-  die "Netzname '$nm' mit Leerzeichen\n" if $nm =~ /\s/;
-  $pnet{"$_->{dev}.$_->{pin}"} = $nm for @{ $n->{pins} } }
+my $usage  = 'perl lw-busbau.pl EIN.cct AUS.cct [--columns N] [--order A,B,..] [--plan DATEI] [--plan-only 1]'
+  . ' [--output-line 1] [--port-spacing N]';
+my %option = LWcct::options($usage, 2, 'columns=i', 'order=s', 'plan=s', 'plan-only=i', 'output-line=i', 'port-spacing=i');
+my ($in, $out) = @ARGV;
+my $plan_file    = $option{plan} // "$out.plan.txt";
+my $port_spacing = $option{'port-spacing'} // 490;
+my $column_count = $option{columns} // 1;
+die "--columns: Zahl ab 1\n" if $column_count < 1;
+LWcct::refuse_overwrite($out, $in);
+LWcct::refuse_overwrite($plan_file, $in, $out);
 
-# ---- Bauteile
-my %vec = (R => [1, 0], 2 => [-1, 0], 1 => [0, 1], 0 => [0, -1]);
-my (%dname, %cnt, %taken); $taken{ $_->{name} }++ for grep { defined $_->{name} && $_->{name} ne '' } values %{ $c->{dev} };
-my %kurz = ('Binary Probe' => 'P', 'AND-2' => 'AND', 'OR-2' => 'OR', 'NOT' => 'NOT', 'Ground' => 'GND', '+5V' => 'VCC');
-my @devs = sort { hex $a->{id} <=> hex $b->{id} } values %{ $c->{dev} };
-for my $d (@devs) { my $t = LWcct::type_of($m, $d) or die "Typ fehlt (#$d->{id})\n"; next if $t->{name} eq 'Breakout';
-  my $n = $d->{name}; $n = undef if defined $n && $n eq '';
-  if (defined $n && $n =~ /\s/) { (my $x = $n) =~ s/\s+/_/g; $n = $taken{$x} ? undef : $x }
-  if (!defined $n && !$kurz{ $t->{name} } && 1 == grep { LWcct::type_of($m, $_) == $t } @devs) {   # einziger seines Typs: Typname
-    (my $x = $t->{name}) =~ s/[^A-Za-z0-9_+-]+/_/g; $n = $x unless $taken{$x} }
-  unless (defined $n) { (my $k = $kurz{ $t->{name} } // $t->{name}) =~ s/[^A-Za-z0-9_]//g; $k = 'U' if $k eq '';
-    $k = 'U' . $k if $k =~ /^\d/; do { $n = $k . ++$cnt{$k} } while $taken{$n} }
-  $taken{$n}++; $dname{ $d->{id} } = $n }
-sub geo {                                   # Pin-Enden relativ (ungespiegelt) und Seite
-  my $t = shift; my @p;
-  for my $i (0 .. $#{ $t->{pins} }) { my $p = $t->{pins}[$i]; my $v = $vec{ $p->{dir} } or die "$t->{name}: Pin-Richtung $p->{dir}\n";
-    my $side = $p->{dir} eq '2' ? 'L' : $p->{dir} eq 'R' ? 'R' : $p->{dir} eq '1' ? 'U' : 'O';
-    push @p, { no => $i + 1, name => $p->{name}, x => $p->{x} + $v->[0] * $p->{len}, y => $p->{y} + $v->[1] * $p->{len}, px => $p->{x}, py => $p->{y}, side => $side } }
-  return @p }
+my $m       = LWcct::load($in);
+my @devices = sort { hex $a->{id} <=> hex $b->{id} } LWcct::devices($m->{top});
+my %net_of  = net_names();       # "Bauteil.Pin" -> Netzname im Plan
+my %name_of = device_names();    # Bauteil -> Name im Plan
+my %supply  = supply_nets();     # Netz an +5V/Ground -> Typname der Quelle
+
+my (@parts, @inputs, @outputs);
+for my $device (@devices) {
+  my $name = $device->{tname};
+  next if $name =~ /^(?:Breakout|\+5V|Ground)$/;
+  push @{ $name =~ /^Port (?:In|Bidir)$/ ? \@inputs : $name =~ /^(?:Port Out|Binary Probe)$/ ? \@outputs : \@parts }, $device;
+}
+my %size    = map { $_->{id} => measure($_) } @parts;
+my @columns = fill_columns();
+my @line_x  = bus_lines();
+my ($drawing, $bottom) = draw();
+
+my $plan = '# erzeugt von lw-busbau.pl aus ' . ($in =~ s{.*[/\\]}{}r) . "\n"
+  . join('', map { "#= #$_ $name_of{$_}\n" } sort { hex $a <=> hex $b } keys %name_of)
+  . "delete alle\n$drawing" . "wire alle\nwire anbinden alle\n";
+LWcct::write_file($plan_file, $plan);
+printf "Plan: %s (%d Bausteine in %d Spalten, %d Ports/Proben, Hoehe %d)\n",
+  $plan_file, scalar @parts, scalar @columns, @inputs + @outputs, $bottom;
+LWcct::run_tool('lw-build.pl', $in, $plan_file, $out) unless $option{'plan-only'};
+
+sub on_grid {
+  my ($value) = @_;
+  my $half = LWcct::GRID / 2;
+  return LWcct::GRID * int(($value + ($value < 0 ? -$half : $half)) / LWcct::GRID);
+}
+
+# ---------------------------------------------------------------- Namen
+sub net_names {
+  my @nets = @{ $m->{top}{nets} };
+  my %used = map { $_ => 1 } grep { defined } map { $_->{name} } @nets;
+  my %net_of;
+  for my $net (@nets) {
+    my $name = $net->{name};
+    if (!defined $name || $name eq '' || $name eq '-') {
+      my ($port) = grep { $_ && $_->{tname} =~ /^Port / } map { $m->{top}{dev}{ $_->{dev} } } @{ $net->{pins} };
+      $name = $port ? $port->{name} : undef;
+      $name = "N$net->{id}" if !defined $name || $used{$name};
+      $used{$name} = 1;
+    }
+    die "Netzname '$name' mit Leerzeichen\n" if $name =~ /\s/;
+    $net_of{"$_->{dev}.$_->{pin}"} = $name for @{ $net->{pins} };
+  }
+  return %net_of;
+}
+
+sub net_at {
+  my ($device, $number) = @_;
+  return $net_of{"$device->{id}.$number"};
+}
+
+sub device_names {
+  my %taken = map { $_ => 1 } grep { defined } map { $_->{name} } @devices;
+  my %number_of_type;
+  $number_of_type{ $_->{type} }++ for @devices;
+  my (%name_of, %last_number);
+  for my $device (@devices) {
+    my $type = LWcct::type_of($m, $device) or die "Typ fehlt (#$device->{id})\n";
+    next if $type->{name} eq 'Breakout';
+    my $name = own_name($device, \%taken);
+    if (!defined $name && !$SHORT_NAME{ $type->{name} } && $number_of_type{ $device->{type} } == 1) {
+      my $type_name = $type->{name} =~ s/[^A-Za-z0-9_+-]+/_/gr;
+      $name = $type_name unless $taken{$type_name};
+    }
+    if (!defined $name) {
+      my $prefix = ($SHORT_NAME{ $type->{name} } // $type->{name}) =~ s/[^A-Za-z0-9_]//gr;
+      $prefix = "U$prefix" if $prefix !~ /^[A-Za-z_]/;
+      do { $name = $prefix . ++$last_number{$prefix} } while $taken{$name};
+    }
+    $taken{$name} = 1;
+    $name_of{ $device->{id} } = $name;
+  }
+  return %name_of;
+}
+
+# vorhandener Name; Leerzeichen werden zu _, weil der Bauplan an Leerzeichen trennt
+sub own_name {
+  my ($device, $taken) = @_;
+  my $name = $device->{name};
+  return if !defined $name || $name eq '';
+  return $name if $name !~ /\s/;
+  my $joined = $name =~ s/\s+/_/gr;
+  return $taken->{$joined} ? undef : $joined;
+}
 
 # +5V und Ground: kein Baustein in den Spalten, ihre Netze nicht auf den Bus. Jeder Pin daran bekommt ein eigenes
 # Symbol mit kurzer Leitung (Netz PWR_<Bauteil>_<Pin>), so wie man es von Hand zeichnet.
-my %pwr;
-for my $d (@devs) { my $t = LWcct::type_of($m, $d); next unless $t->{name} =~ /^(\+5V|Ground)$/;
-  for my $i (1 .. @{ $t->{pins} }) { my $n = $pnet{"$d->{id}.$i"} or next; $pwr{$n} = $t->{name} } }
-my (@inner, @portl, @outr);
-for my $d (@devs) { my $t = LWcct::type_of($m, $d); next if $t->{name} eq 'Breakout' || $t->{name} =~ /^(\+5V|Ground)$/;
-  if ($t->{name} =~ /^Port (In|Bidir)$/) { push @portl, $d } elsif ($t->{name} eq 'Port Out' || $t->{name} eq 'Binary Probe') { push @outr, $d } else { push @inner, $d } }
-my %spalte;   # "/" in --order trennt feste Spalten: --order A,B/C/D,E
-if ($o{order}) { my %rk; my $i = 0; my $g = 0;
-  for my $grp (split m{/}, $o{order}) {
-    for my $r (split /,/, $grp) { my ($d) = grep { $r =~ /^#(\w+)$/ ? $_->{id} eq uc $1 : ($dname{ $_->{id} } eq $r || ($_->{name} // '') eq $r) } @inner; die "--order: $r unbekannt\n" unless $d; $rk{ $d->{id} } = ++$i; $spalte{ $d->{id} } = $g }
-    $g++ }
-  $o{columns} = $g if $o{order} =~ m{/};
-  @inner = sort { ($rk{ $a->{id} } // 1e6 + hex $a->{id}) <=> ($rk{ $b->{id} } // 1e6 + hex $b->{id}) } @inner }
+sub supply_nets {
+  my %supply;
+  for my $device (grep { $_->{tname} =~ /^(?:\+5V|Ground)$/ } @devices) {
+    for my $number (1 .. @{ LWcct::type_of($m, $device)->{pins} }) {
+      my $net = net_at($device, $number) // next;
+      $supply{$net} = $device->{tname};
+    }
+  }
+  return %supply;
+}
 
-# ---- Maße der Bausteine
-my %M;
-for my $d (@inner) { my $t = LWcct::type_of($m, $d); my @p = grep { $pnet{"$d->{id}.$_->{no}"} } geo($t); my @all = geo($t);
-  my @xs = map { $_->{x} } @all; my @ys = map { ($_->{y}, $_->{py}) } @all;
-  my ($xl, $xr) = ((sort { $a <=> $b } @xs)[0], (sort { $b <=> $a } @xs)[0]);
-  my ($yt, $yb) = ((sort { $a <=> $b } @ys)[0] - 210, (sort { $b <=> $a } @ys)[0] + 210);
-  my @top = sort { $a->{x} <=> $b->{x} } grep { $_->{side} eq 'O' } @p; my @bot = sort { $a->{x} <=> $b->{x} } grep { $_->{side} eq 'U' } @p;
-  my $above = @top ? 280 + @top * 140 : 0; my $below = @bot ? 280 + @bot * 140 : 0;
-  my %np; $np{ $pwr{ $pnet{"$d->{id}.$_->{no}"} } // '' }++ for @p;   # Platz fuer eigene +5V-Symbole oben, Ground unten
-  $above += 700 if $np{'+5V'}; $below += 700 if $np{Ground};
-  $M{ $d->{id} } = { p => \@p, xl => $xl, xr => $xr, yt => $yt, yb => $yb, top => \@top, bot => \@bot, h => ($yb - $yt) + $above + $below + 490, above => $above, below => $below } }
+# ---------------------------------------------------------------- Masse der Bausteine
+# Pins mit Ende (x, y) und Seite, relativ zum Anker des Bauteils
+sub pin_ends {
+  my ($type, $flags) = @_;
+  my $origin = { x => 0, y => 0, flags => $flags // '' };
+  my @pins;
+  for my $pin (@{ $type->{pins} }) {
+    my (undef, $body_y, $x, $y) = LWcct::pin_line($type, $origin, $pin);
+    push @pins, { number => @pins + 1, name => $pin->{name}, x => $x, y => $y, body_y => $body_y, side => $SIDE{ $pin->{dir} } };
+  }
+  return @pins;
+}
 
-# ---- Spalten fuellen
-my $K = $o{columns}; my $H = 0; $H += $M{ $_->{id} }{h} for @inner; my $ziel = $H / $K;
-my @col = ([]); my $acc = 0;
-if ($o{order} && $o{order} =~ m{/}) { @col = map { [] } 1 .. $K; push @{ $col[ $spalte{ $_->{id} } // $K - 1 ] }, $_ for @inner }
-else { for my $d (@inner) { if (@col < $K && $acc > 0 && $acc + $M{ $d->{id} }{h} / 2 > $ziel * @col) { push @col, [] } push @{ $col[-1] }, $d; $acc += $M{ $d->{id} }{h} } }
-my @V = (0); my @W;
-for my $k (0 .. $#col) { my ($w) = sort { $b <=> $a } map { $M{ $_->{id} }{xr} - $M{ $_->{id} }{xl} } @{ $col[$k] }; push @W, $w; push @V, $r70->($V[-1] + 350 + 490 + $w + 490 + 350) }
-push @V, $r70->($V[-1] + 1750) if $o{'output-line'};   # eigene Buslinie fuer Port Out/Proben, Ports auf beiden Seiten
-my $PA = $o{'port-spacing'} // 490;                    # Abstand der Ports untereinander
+sub measure {
+  my ($device) = @_;
+  my @all  = pin_ends(LWcct::type_of($m, $device));
+  my @pins = grep { defined net_at($device, $_->{number}) } @all;
+  my %count = (top => 0, bottom => 0, '+5V' => 0, Ground => 0);
+  $count{ $_->{side} }++ for @pins;
+  $count{$_}++ for grep { defined } map { $supply{ net_at($device, $_->{number}) } } @pins;
+  my %size = (
+    pins   => \@pins,
+    left   => min(map { $_->{x} } @all),
+    right  => max(map { $_->{x} } @all),
+    top    => min(map { ($_->{y}, $_->{body_y}) } @all) - PART_MARGIN,
+    bottom => max(map { ($_->{y}, $_->{body_y}) } @all) + PART_MARGIN,
+    above  => row_space($count{top}) + ($count{'+5V'} ? SUPPLY_SPACE : 0),
+    below  => row_space($count{bottom}) + ($count{Ground} ? SUPPLY_SPACE : 0),
+  );
+  $size{height} = $size{bottom} - $size{top} + $size{above} + $size{below} + PART_GAP;
+  return \%size;
+}
 
-my $p = "# erzeugt von lw-busbau.pl aus " . ($in =~ s{.*[/\\]}{}r) . "\n" . join('', map { "#= #$_ $dname{$_}\n" } sort { hex $a <=> hex $b } keys %dname) . "delete alle\n" . join('', map { "bus V$_ $V[$_]\n" } 0 .. $#V);
-my $ymax = 0; my %side = ();
-my $gate = sub { my ($d, $x, $y, $mir) = @_; my $t = LWcct::type_of($m, $d); my %nm; $nm{ $_->{name} }++ for @{ $t->{pins} };
-  my @c = map { my $no = $_; my $net = $pnet{"$d->{id}.$no"}; defined $net ? (($nm{ $t->{pins}[ $no - 1 ]{name} } > 1 || $t->{name} =~ /^Port / ? $no : $t->{pins}[ $no - 1 ]{name}) . "=$net") : () } 1 .. @{ $t->{pins} };
-  my $same = grep { $_->{name} eq $t->{name} } values %{ $m->{types} };   # gleichnamige Typen: Schluessel mitgeben
-  "gate $dname{ $d->{id} } $t->{name}" . ($same > 1 ? " {" . LWcct::normkey($t->{key}) . "}" : '') . " @c \@$x,$y" . ($mir ? ',s' : '') . "\n" };
-my $brk = sub { my ($bus, $sig, $links) = @_;   # aufeinanderfolgende Pins (Abstand 140, ohne doppelte Signale) zu Breakouts
-  my @r; for my $i (0 .. $#$sig) { if (@r && $sig->[$i][1] == $r[-1][-1][1] + 140 && !grep { $_->[0] eq $sig->[$i][0] } @{ $r[-1] }) { push @{ $r[-1] }, $sig->[$i] } else { push @r, [ $sig->[$i] ] } }
-  join '', map { "breakout $bus " . join(',', map { $_->[0] } @$_) . " \@$_->[0][1]" . ($links ? ' links' : '') . "\n" } @r };
-for my $k (0 .. $#col) {
-  my $y = 0; my $x0 = $V[$k] + 350 + 490;
-  for my $d (@{ $col[$k] }) { my $g = $M{ $d->{id} }; my $dx = $r70->($x0 - $g->{xl}); my $dy = $r70->($y + $g->{above} - $g->{yt});
-    # Pins an +5V/Ground: eigenes Symbol ueber (+5V) bzw. unter (Ground) dem Baustein, neben der Pin-Spalte versetzt.
-    # Im Kanal zwischen Bus und Baustein wuerde sein Pin-Stummel die Leitungen der Nachbarpins sperren.
-    my (%lokal, %nth);
-    for my $q (grep { $pwr{ $pnet{"$d->{id}.$_->{no}"} // '' } } @{ $g->{p} }) {
-      my $k2 = "$d->{id}.$q->{no}"; my $typ = $pwr{ $pnet{$k2} }; (my $pn = $q->{name}) =~ s/[^A-Za-z0-9_]//g;
-      my $nn = "PWR_$dname{ $d->{id} }_$pn"; $pnet{$k2} = $nn; $lokal{ $q->{no} } = 1; my $i = $nth{"$typ$q->{side}"}++;
-      my $ex = $dx + $q->{x}; my $sx = $q->{side} eq 'R' ? $ex + 140 + 140 * $i : $ex - 140 - 140 * $i;
-      my $sy = $typ eq 'Ground' ? $dy + $g->{yb} + $g->{below} - 560 : $dy + $g->{yt} - $g->{above};
-      $p .= "gate " . ($typ eq 'Ground' ? 'GND' : 'VCC') . "_$dname{ $d->{id} }_$pn $typ $typ=$nn \@$sx,$sy\n" }
-    $g = { %$g, map { ($_ => [ grep { !$lokal{ $_->{no} } } @{ $g->{$_} } ]) } qw(p bot top) } if %lokal;
-    $p .= $gate->($d, $dx, $dy);
-    my $net = sub { $pnet{"$d->{id}.$_[0]{no}"} };
-    my @L = sort { $a->[1] <=> $b->[1] } map { [ $net->($_), $dy + $_->{y} ] } grep { $_->{side} eq 'L' } @{ $g->{p} };
-    my @R = sort { $a->[1] <=> $b->[1] } map { [ $net->($_), $dy + $_->{y} ] } grep { $_->{side} eq 'R' } @{ $g->{p} };
-    $p .= $brk->("V$k", \@L) if @L; $p .= $brk->("V" . ($k + 1), \@R, 1) if @R;
-    my @bot = @{ $g->{bot} }; my $yb0 = $dy + $g->{yb} + 280;
-    $p .= $brk->("V$k", [ map { [ $net->($bot[$_]), $yb0 + 140 * $_ ] } 0 .. $#bot ]) if @bot;
-    my @top = @{ $g->{top} }; my $yt0 = $dy + $g->{yt} - 280;   # linkester Pin = naechste Reihe
-    $p .= $brk->("V$k", [ map { [ $net->($top[$_]), $yt0 - 140 * $_ ] } reverse 0 .. $#top ]) if @top;
-    $y += $g->{h} }
-  $ymax = $y if $y > $ymax }
-# Aussen: Ports links, Port Out und Proben rechts (Abstand 490); passt rechts nicht alles hin, Rest links
-my $outer = sub { my ($d, $bus, $bx, $yy, $links) = @_; my $t = LWcct::type_of($m, $d); my ($pp) = geo($t);
-  my $mir = ($links && $pp->{side} eq 'L') || (!$links && $pp->{side} eq 'R');   # Pin muss zum Bus zeigen: sonst spiegeln
-  my ($ex, $ey) = ($pp->{x}, $pp->{y}); if ($mir) { $ex = LWcct::mirror_w($t) - $pp->{x} }   # gespiegelt: Pin-Ende x' = mirror_w - x
-  my $tx = $links ? $bx - 350 - 490 : $bx + 350 + 490; my $net = $pnet{"$d->{id}.1"} // return '';
-  my $s = $gate->($d, $r70->($tx - $ex), $r70->($yy - $ey), $mir); $s .= "breakout $bus $net \@$yy" . ($links ? ' links' : '') . "\n"; $s };
-my $yl = 0; my $yr = 0;
-for my $d (@portl) { $p .= $outer->($d, 'V0', $V[0], $yl, 1); $yl += $PA }
-if ($o{'output-line'}) {   # erste Haelfte links an der Ausgangslinie, zweite Haelfte rechts davon
-  my $half = int((@outr + 1) / 2); my $ya = 0;
-  for my $i (0 .. $#outr) { if ($i == $half) { $yr = $ya; $ya = 0 } $p .= $outer->($outr[$i], "V$#V", $V[-1], $ya, $i < $half ? 1 : 0); $ya += $PA }
-  $yr = $ya if $ya > $yr }
-else {
-for my $d (@outr) { if ($yr > $ymax && $yl < $yr) { my $t = LWcct::type_of($m, $d); if ($t->{name} eq 'Binary Probe') { $p .= $outer->($d, 'V0', $V[0], $yl, 1); $yl += $PA; next } }
-  $p .= $outer->($d, "V$K", $V[-1], $yr, 0); $yr += $PA } }
-my ($jy) = sort { $b <=> $a } $ymax, $yl, $yr; $jy = $r70->($jy + 700);
-die sprintf("Aufbau zu gross fuer LogicWorks (Hoehe %d, Breite %d, Grenze 32767): mehr Spalten (--columns) bzw. --order anders aufteilen\n", $jy, $V[-1]) if $jy > 32000 || $V[-1] > 32000;
-my %voll = map { ($_ => 1) } $p =~ /^breakout (V\d+) /mg;   # Buslinie ohne Breakout (z. B. Spalte nur mit Quellen) weglassen
-$p =~ s/^bus (V\d+) .*\n/$voll{$1} ? $& : ""/mge; my @J = grep { $voll{"V$_"} } 0 .. $#V;
-$p .= (@J > 1 ? "busjoin " . join(" ", map { "V$_" } @J) . " $jy\n" : "") . "wire alle\nwire anbinden alle\n";
-my $plan = $o{plan} // "$out.plan.txt"; open my $h, '>', $plan or die "$plan: $!\n"; print $h $p; close $h;
-printf "Plan: %s (%d Bausteine in %d Spalten, %d Ports/Proben, Hoehe %d)\n", $plan, scalar @inner, $K, @portl + @outr, $jy;
-exit 0 if $o{'plan-only'};
-system($^X, "$FindBin::Bin/lw-build.pl", $in, $plan, $out) == 0 or die "lw-build fehlgeschlagen\n";
+sub row_space {
+  my ($rows) = @_;
+  return $rows ? ROW_MARGIN + $rows * SIGNAL_SPACING : 0;
+}
+
+# ---------------------------------------------------------------- Spalten
+sub fill_columns {
+  my ($ordered, $column_of) = given_order();
+  if ($column_of) {
+    my @columns = map { [] } 0 .. max(values %$column_of);
+    push @{ $columns[ $column_of->{ $_->{id} } // -1 ] }, $_ for @$ordered;
+    return @columns;
+  }
+  my $target  = sum0(map { $_->{height} } values %size) / $column_count;
+  my @columns = ([]);
+  my $filled  = 0;
+  for my $device (@$ordered) {
+    my $height = $size{ $device->{id} }{height};
+    push @columns, [] if @columns < $column_count && $filled > 0 && $filled + $height / 2 > $target * @columns;
+    push @{ $columns[-1] }, $device;
+    $filled += $height;
+  }
+  return @columns;
+}
+
+# -> (Bausteine nach --order, Bauteil -> Spalte bei festen Grenzen "/", sonst undef)
+sub given_order {
+  my $order = $option{order};
+  return (\@parts, undef) if !defined $order || $order eq '';
+  my (@first, %column_of);
+  my @groups = split m{/}, $order;
+  for my $column (0 .. $#groups) {
+    for my $reference (split /,/, $groups[$column]) {
+      my $device = find_part($reference);
+      die "--order: $reference doppelt\n" if exists $column_of{ $device->{id} };
+      push @first, $device;
+      $column_of{ $device->{id} } = $column;
+    }
+  }
+  my @ordered = (@first, grep { !exists $column_of{ $_->{id} } } @parts);
+  return (\@ordered, $order =~ m{/} ? \%column_of : undef);
+}
+
+sub find_part {
+  my ($reference) = @_;
+  my ($id) = $reference =~ /^#(\w+)$/;
+  for my $device (@parts) {
+    my @names = grep { defined } $name_of{ $device->{id} }, $device->{name};
+    return $device if defined $id ? $device->{id} eq uc $id : grep { $_ eq $reference } @names;
+  }
+  die "--order: $reference unbekannt\n";
+}
+
+# x-Lage der Buslinien V0, V1, ..
+sub bus_lines {
+  my @x = (0);
+  for my $column (@columns) {
+    my $width = max(0, map { $size{ $_->{id} }{right} - $size{ $_->{id} }{left} } @$column);
+    push @x, on_grid($x[-1] + 2 * BUS_GAP + $width);
+  }
+  push @x, on_grid($x[-1] + OUTPUT_GAP) if $option{'output-line'};
+  return @x;
+}
+
+# ---------------------------------------------------------------- Bauplan
+# -> (Zeilen des Bauplans, Hoehe der waagrechten Verbindung)
+sub draw {
+  my ($text, $lowest) = ('', 0);
+  for my $number (0 .. $#columns) {
+    my $y = 0;
+    for my $device (@{ $columns[$number] }) {
+      $text .= draw_part($device, $number, $y);
+      $y += $size{ $device->{id} }{height};
+    }
+    $lowest = max($lowest, $y);
+  }
+  my ($ports, $ports_end) = draw_ports($lowest);
+  $text .= $ports;
+  my $bottom = on_grid(max($lowest, $ports_end) + 700);
+  die sprintf("Aufbau zu gross fuer LogicWorks (Hoehe %d, Breite %d, Grenze 32767):"
+      . " mehr Spalten (--columns) bzw. --order anders aufteilen\n",
+    $bottom, $line_x[-1]) if $bottom > LARGEST || $line_x[-1] > LARGEST;
+
+  # Buslinien ohne Breakout (z. B. neben einer Spalte nur mit Quellen) entfallen
+  my %used  = map { $_ => 1 } $text =~ /^breakout V(\d+) /mg;
+  my @lines = grep { $used{$_} } 0 .. $#line_x;
+  $text = join('', map { "bus V$_ $line_x[$_]\n" } @lines) . $text;
+  $text .= 'busjoin ' . join(' ', map { "V$_" } @lines) . " $bottom\n" if @lines > 1;
+  return ($text, $bottom);
+}
+
+sub draw_part {
+  my ($device, $column, $top) = @_;
+  my $size = $size{ $device->{id} };
+  my $x    = on_grid($line_x[$column] + BUS_GAP - $size->{left});
+  my $y    = on_grid($top + $size->{above} - $size->{top});
+  my ($text, @signals) = draw_supplies($device, $x, $y);
+  $text .= gate_line($device, $x, $y);
+
+  my %pins = (left => [], right => [], top => [], bottom => []);
+  push @{ $pins{ $_->{side} } }, $_ for @signals;
+  my $beside = sub { return map { [ net_at($device, $_->{number}), $y + $_->{y} ] } sort { $a->{y} <=> $b->{y} } @_ };
+  my $row    = sub {    # Pins oben/unten: der linkeste Pin bekommt die naechste Reihe
+    my ($first_y, $step, @pins) = @_;
+    my @sorted = sort { $a->{x} <=> $b->{x} } @pins;
+    return map { [ net_at($device, $sorted[$_]{number}), $first_y + $step * $_ ] } 0 .. $#sorted;
+  };
+  my $next = $column + 1;
+  return $text
+    . breakouts("V$column", 0, $beside->(@{ $pins{left} }))
+    . breakouts("V$next", 1, $beside->(@{ $pins{right} }))
+    . breakouts("V$column", 0, $row->($y + $size->{bottom} + ROW_MARGIN, SIGNAL_SPACING, @{ $pins{bottom} }))
+    . breakouts("V$column", 0, reverse $row->($y + $size->{top} - ROW_MARGIN, -SIGNAL_SPACING, @{ $pins{top} }));
+}
+
+# Pins an +5V/Ground: eigenes Symbol ueber (+5V) bzw. unter (Ground) dem Baustein, neben der Pin-Spalte versetzt. Im
+# Kanal zwischen Bus und Baustein wuerde sein Pin-Stummel die Leitungen der Nachbarpins sperren.
+# -> (Planzeilen, uebrige Pins)
+sub draw_supplies {
+  my ($device, $x, $y) = @_;
+  my $size = $size{ $device->{id} };
+  my ($text, %placed, @signals) = ('');
+  for my $pin (@{ $size->{pins} }) {
+    my $supply = $supply{ net_at($device, $pin->{number}) };
+    if (!$supply) {
+      push @signals, $pin;
+      next;
+    }
+    my $offset = 140 * (1 + ($placed{"$supply $pin->{side}"}++ // 0));
+    my $sx     = $x + $pin->{x} + ($pin->{side} eq 'right' ? $offset : -$offset);
+    my $sy     = $supply eq 'Ground' ? $y + $size->{bottom} + $size->{below} - 560 : $y + $size->{top} - $size->{above};
+    my $suffix = "$name_of{ $device->{id} }_" . ($pin->{name} =~ s/[^A-Za-z0-9_]//gr);
+    $net_of{"$device->{id}.$pin->{number}"} = "PWR_$suffix";
+    $text .= "gate $SHORT_NAME{$supply}_$suffix $supply $supply=PWR_$suffix \@$sx,$sy\n";
+  }
+  return ($text, @signals);
+}
+
+sub gate_line {
+  my ($device, $x, $y, $mirrored) = @_;
+  my $type = LWcct::type_of($m, $device);
+  my %pins_named;
+  $pins_named{ $_->{name} }++ for @{ $type->{pins} };
+  my @connections;
+  for my $number (1 .. @{ $type->{pins} }) {
+    my $net  = net_at($device, $number) // next;
+    my $name = $type->{pins}[ $number - 1 ]{name};
+    my $by_number = $pins_named{$name} > 1 || $type->{name} =~ /^Port /;
+    push @connections, ($by_number ? $number : $name) . "=$net";
+  }
+  my $same_name = grep { $_->{name} eq $type->{name} } LWcct::types($m);    # gleichnamige Typen: Schluessel mitgeben
+  my $key       = $same_name > 1 ? " {$type->{key}}" : '';
+  return "gate $name_of{ $device->{id} } $type->{name}$key @connections \@$x,$y" . ($mirrored ? ',s' : '') . "\n";
+}
+
+# Signale [Netz, y] zu Breakouts zusammenfassen: aufeinanderfolgende Pins im Abstand 140 ohne doppelte Signale
+sub breakouts {
+  my ($bus, $to_left, @signals) = @_;
+  my @groups;
+  for my $signal (@signals) {
+    my ($net, $y) = @$signal;
+    my $last = $groups[-1];
+    if ($last && $y == $last->[-1][1] + SIGNAL_SPACING && !grep { $_->[0] eq $net } @$last) {
+      push @$last, $signal;
+      next;
+    }
+    push @groups, [$signal];
+  }
+  return join '', map { breakout_line($bus, $to_left, $_->[0][1], map { $_->[0] } @$_) } @groups;
+}
+
+sub breakout_line {
+  my ($bus, $to_left, $y, @nets) = @_;
+  return "breakout $bus " . join(',', @nets) . " \@$y" . ($to_left ? ' links' : '') . "\n";
+}
+
+# Aussen: Ports links, Port Out und Proben rechts -> (Planzeilen, groesste Hoehe)
+sub draw_ports {
+  my ($parts_end) = @_;
+  my $text = '';
+  my ($left_y, $right_y) = (0, 0);
+  for my $device (@inputs) {
+    $text .= draw_port($device, 0, $left_y, 1);
+    $left_y += $port_spacing;
+  }
+  if ($option{'output-line'}) {    # erste Haelfte links an der Ausgangslinie, zweite Haelfte rechts davon
+    my $half = int((@outputs + 1) / 2);
+    for my $i (0 .. $#outputs) {
+      my $to_left = $i < $half;
+      $text .= draw_port($outputs[$i], $#line_x, $port_spacing * ($to_left ? $i : $i - $half), $to_left);
+    }
+    return ($text, max($left_y, $half * $port_spacing));
+  }
+  for my $device (@outputs) {
+    if ($right_y > $parts_end && $left_y < $right_y && $device->{tname} eq 'Binary Probe') {
+      $text .= draw_port($device, 0, $left_y, 1);
+      $left_y += $port_spacing;
+      next;
+    }
+    $text .= draw_port($device, $#line_x, $right_y, 0);
+    $right_y += $port_spacing;
+  }
+  return ($text, max($left_y, $right_y));
+}
+
+# Port neben Buslinie $line; sein Pin muss zum Bus zeigen, sonst wird er gespiegelt
+sub draw_port {
+  my ($device, $line, $y, $to_left) = @_;
+  my $net      = net_at($device, 1) // return '';
+  my $type     = LWcct::type_of($m, $device);
+  my ($pin)    = pin_ends($type);
+  my $mirrored = $pin->{side} eq ($to_left ? 'left' : 'right');
+  ($pin) = pin_ends($type, 'A') if $mirrored;
+  my $x = $line_x[$line] + ($to_left ? -BUS_GAP : BUS_GAP);
+  return gate_line($device, on_grid($x - $pin->{x}), on_grid($y - $pin->{y}), $mirrored)
+    . breakout_line("V$line", $to_left, $y, $net);
+}

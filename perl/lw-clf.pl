@@ -20,154 +20,273 @@
 #   Typen (8..) und die Schaltung (E..); Ports nach y, dann x sortiert. Block eines PROM = Inhalt von (e(r..)).
 #   \x8D/\x8C-Eintraege sind alte Fassungen ohne Verzeichniseintrag; beim Schreiben fallen sie weg.
 #   Grundbausteine von LogicWorks (Gatter, Flipflops, Schalter ...) haben keinen Block, im Verzeichnis steht (~00000000).
-use strict; use warnings; use FindBin; use lib $FindBin::Bin; use LWcct; use LWlib;
+use strict;
+use warnings;
+use FindBin;
+use lib $FindBin::Bin;
+use LWcct;
+use LWlib;
+use LWlogic;
 
-my ($cmd, $lib, @rest) = @ARGV;
-die "Aufruf: perl lw-clf.pl list|extract|set|copy LIB.clf ... (siehe Kopf)\n" unless $cmd && ($lib || $cmd eq 'list');
-my %o; my @pos; while (@rest) { my $a = shift @rest; if ($a =~ /^--(circuit|symbol|from|target)$/) { $o{$1} = shift @rest } else { push @pos, $a } }
+use constant {
+  BLOCK_ENTRY => "\x8E",
+  NAME_LENGTH => 32,
+  FILE_HEAD   => '(F1(y%08X)',
+};
+my %PORT_CODE = (In => 0, Out => 1, Bidir => 2);
+my %COMMAND   = (    # Name -> [Funktion, kleinste und groesste Zahl der Angaben dahinter]
+  list    => [ \&list_libraries, 0, 1 ],
+  extract => [ \&extract_block,  3, 3 ],
+  set     => [ \&set_entries,    2, 2 ],
+  copy    => [ \&copy_library,   1, 1 ],
+);
 
-sub slurp { my $f = shift; open my $h, '<:raw', $f or die "$f: $!\n"; local $/; my $s = <$h>; close $h; $s }
-sub esc32 { my $n = shift; die "Name '$n' laenger als 32 Zeichen\n" if length $n > 32; "(\x8F " . sprintf('%X', length $n) . " \"$n" . (' ' x (32 - length $n)) . ")" }
-sub nm { my $k = shift; for my $t ("\x8F", 'j') { my $x = LWcct::kid($k, $t) or next; (my $n = $x->{str}) =~ s/\s+$//; return $n } '' }
+my $usage  = 'perl lw-clf.pl list|extract|set|copy LIB.clf ... (siehe Kopf der Datei)';
+my %option = LWcct::options($usage, [1], 'circuit=s', 'symbol=s', 'from=s', 'target=s');
+my ($command, @arguments) = @ARGV;
+my ($run, $least, $most) = @{ $COMMAND{$command} // die "unbekannter Befehl $command\nAufruf: $usage\n" };
+die "Aufruf: $usage\n" if @arguments < $least || @arguments > $most;
+$run->(@arguments);
 
-# ---------------------------------------------------------------- Bibliothek lesen / schreiben
-sub lib_read {
-  my $f = shift; my $s = slurp($f); my $r = LWcct::parse($s); my $F = $r->{kids}[0];
-  die "$f: keine Bibliothek\n" unless $F && $F->{tag} eq 'F' && substr($s, 0, 4) eq '(F1(';
-  my %at; $at{ $_->{start} } = $_ for @{ $F->{kids} };
-  my ($T) = grep { $_->{tag} eq 't' } @{ $F->{kids} } or die "$f: kein Verzeichnis (t)\n";
-  my @e;
-  for my $u (LWcct::kids($T, 'u')) {
-    my $name = LWcct::kid($u, 'g')->{str}; my $x = hex LWcct::at(LWcct::kid($u, 'x')); my $b = hex LWcct::at(LWcct::kid($u, '~'));
-    my ($n8, $nb) = ($at{$x}, $at{$b}); die "$f: Verzeichnis zeigt fuer $name ins Leere\n" unless $n8 && $n8->{tag} eq '8' && (!$b || $nb && $nb->{tag} eq "\x8E");
-    my $blob; if ($b) { my $blk = LWcct::kid($nb, "\x8B"); $blob = substr($s, $blk->{blob}[0], $blk->{blob}[1]) }
-    my $pl = LWcct::kid($n8, '9'); my @pins = $pl ? map { LWcct::kid($_, 'h')->{str} } grep { $_->{tag} eq "\x88" && LWcct::kid($_, 'h') } @{ $pl->{kids} } : ();
-    push @e, { name => $name, sym => substr($s, $n8->{start}, $n8->{end} - $n8->{start}), blob => $blob, pins => \@pins };
+# ---------------------------------------------------------------- Befehle
+sub list_libraries {
+  my ($file) = @_;
+  my @files = defined $file ? $file : LWlib::libfiles();
+  die 'keine Bibliothek gefunden (' . join(', ', @LWlib::LIBDIRS) . ")\n" unless @files;
+  for my $library (@files) {
+    print "== $library\n" unless defined $file;
+    for my $entry (@{ read_library($library) }) {
+      my $block = $entry->{block};
+      my $kind  = !defined $block ? 'Grundbaustein' : $block =~ /^\(F/ ? 'Unterschaltung' : 'PROM/RAM-Daten';
+      printf "%-32s %-15s %8s  %s\n", $entry->{name}, $kind, defined $block ? length($block) . ' B' : '', "@{ $entry->{pins} }";
+    }
   }
-  return \@e;
+  return;
 }
-sub lib_write {
-  my ($f, $e) = @_; my $body = ''; my $off0 = length('(F1(y00000000)'); my $idx = '';
-  for my $x (@$e) {
-    my $pb = 0; if (defined $x->{blob}) { $pb = $off0 + length $body; $body .= "(\x8E" . esc32($x->{name}) . "(\x8B" . sprintf('%X', length $x->{blob}) . "\"$x->{blob}))" }
-    my $ps = $off0 + length $body; $body .= $x->{sym};
-    $idx .= "(u" . LWcct::str_tag('g', $x->{name}) . "(x" . sprintf('%X', $ps) . ")(~" . sprintf('%08X', $pb) . "))";
-  }
-  my $s = sprintf('(F1(y%08X)', $off0 + length $body) . $body . "(t$idx))";
-  # erst in eine Zwischendatei schreiben und gegenlesen; die Bibliothek wird erst danach ersetzt, die alte bleibt als .bak
-  my $tmp = "$f.tmp"; open my $h, '>:raw', $tmp or die "$tmp: $!\n"; print $h $s; close $h or die "$tmp: $!\n";
-  my $chk = eval { lib_read($tmp) }; my $err = $@ || (@$chk == @$e ? '' : "Anzahl falsch\n");
-  for my $i (0 .. $#$e) { last if $err; $err = "$e->[$i]{name} weicht ab\n" unless ($chk->[$i]{blob} // '') eq ($e->[$i]{blob} // '') && $chk->[$i]{sym} eq $e->[$i]{sym} }
-  if ($err) { unlink $tmp; die "Gegenlesen: $err" }
-  if (-e $f) { unlink "$f.bak"; rename $f, "$f.bak" or die "$f.bak: $!\n" }
-  rename $tmp, $f or die "$f: $! (neue Fassung liegt in $tmp)\n";
+
+sub extract_block {
+  my ($file, $name, $out) = @_;
+  LWcct::refuse_overwrite($out, $file);
+  my ($entry) = grep { $_->{name} eq $name } @{ read_library($file) } or die "$name nicht in $file\n";
+  my $block = $entry->{block} // die "$name ist ein Grundbaustein von LogicWorks, er hat keinen Block zum Auspacken\n";
+  LWcct::write_file($out, $block);
+  print "$name -> $out (" . length($block) . " Byte)\n";
+  return;
 }
 
-# ---------------------------------------------------------------- .cct-Typ -> Bibliotheksform
-sub pins_lib {
-  my ($m, $pl) = @_; my $r = "(9" . $pl->{atoms} =~ s/^\s+|\s+$//gr;
-  for my $p (LWcct::kids($pl, '7')) {
-    my ($x, $y) = split ' ', LWcct::at(LWcct::kid($p, 'W'));
-    my $code = LWcct::at(LWcct::kid($p, "\x88")) // '0'; my $I = LWcct::kid($p, 'I'); my $dir = $I ? LWcct::at($I) : '3';
-    my $len = LWcct::kid($p, "\x95"); my $h = LWcct::kid($p, 'h');
-    my $extra = join '', map { LWcct::raw($m, $_) } grep { $_->{tag} !~ /^[W\x88I\x95h]$/ } @{ $p->{kids} };
-    $r .= "(\x88$x $y $code $dir" . LWcct::str_tag('h', $h->{str}) . $extra . ($len && LWcct::at($len) ne '8C' ? "(\x95" . LWcct::at($len) . ")" : '') . ")";
-  }
-  return "$r)";
+sub copy_library {
+  my ($file) = @_;
+  my $target = $option{target} // die "--target fehlt\n";
+  write_library($target, read_library($file));
+  print "geschrieben: $target (" . (-s $target) . " Byte)\n";
+  return;
 }
-sub sym_lib {                                  # Typ-Eintrag einer .cct -> (8 ..) einer .clf
-  my ($m, $t) = @_; my $n = $t->{node}; my $grp = (split ' ', $t->{key})[0];
-  my ($l, $c, $box, $attrs, $pins) = ('', '', '', '', '');
-  for my $k (@{ $n->{kids} }) {
-    my $g = $k->{tag};
-    if    ($g eq 'l')    { $l = LWcct::raw($m, $k) }
-    elsif ($g eq 'c')    { $c = LWcct::raw($m, $k) }
-    elsif ($g eq "\x9B") { my @b = split ' ', LWcct::at($k); $box = "(\x9B$b[1] $b[0] $b[3] $b[2])" }
-    elsif ($g eq "\x83") { my $an = LWcct::kid($k, "\x85"); my $key = $an && LWcct::kid($an, 'g') ? LWcct::kid($an, 'g')->{str} : '';
-                           $attrs .= LWcct::raw($m, $k) unless $key =~ /^Lib(OS|Date|Path|Name|Type)$/ }
-    elsif ($g eq '9')    { $pins = pins_lib($m, $k) }
+
+sub set_entries {
+  my ($file, $names) = @_;
+  my $target = $option{target} // $file;
+  LWcct::refuse_overwrite($target, @option{qw(circuit from symbol)});
+  die "LogicWorks laeuft - bitte erst schliessen (es haelt Bibliotheken offen)\n" if logicworks_runs();
+  my $entries = -e $file ? read_library($file) : [];
+  for my $name (split /,/, $names) {
+    my ($old) = grep { $_->{name} eq $name } @$entries;
+    my $new = new_entry($name, $old);
+    if ($old) {
+      %$old = %$new;
+      print "ersetzt: $name\n";
+      next;
+    }
+    push @$entries, $new;
+    print "neu:     $name\n";
   }
-  my $w = $grp eq '48' ? '' : "(w$grp)";       # Unterschaltungen (Gruppe 48) stehen ohne Gruppe in der Bibliothek
-  return "(8" . esc32($t->{name}) . "$l(m0)$w$c$box$attrs$pins)";
+  write_library($target, $entries);
+  print "geschrieben: $target (" . @$entries . ' Eintraege, ' . (-s $target) . " Byte)\n";
+  return;
+}
+
+# LW_PROGRAMM und LW_CLF_TROTZDEM sind nur fuer den Test. tasklist ohne Schalter: Git Bash macht aus /FI einen Pfad.
+sub logicworks_runs {
+  return if $ENV{LW_CLF_TROTZDEM};
+  my $program = $ENV{LW_PROGRAMM} // 'LogicWorks.exe';
+  return `tasklist` =~ /^\Q$program\E\s/mi;
+}
+
+# ---------------------------------------------------------------- Bibliothek lesen und schreiben
+# -> [{ name, symbol => Text des 8-Eintrags, block => Inhalt oder undef, pins => [Namen] }, ..]
+sub read_library {
+  my ($file) = @_;
+  my $lib  = { raw => LWcct::slurp($file) };
+  my $root = LWcct::parse($lib->{raw})->{kids}[0];
+  die "$file: keine Bibliothek\n" unless $lib->{raw} =~ /^\(F1\(/;
+  my $directory = LWcct::kid($root, 't') or die "$file: kein Verzeichnis (t)\n";
+  my %node_at   = map { $_->{start} => $_ } @{ $root->{kids} };
+  my @entries;
+  for my $record (LWcct::kids($directory, 'u')) {
+    my $name = LWcct::required($record, 'g')->{str};
+    my ($symbol_at, $block_at) = map { hex LWcct::at(LWcct::required($record, $_)) } 'x', '~';
+    my ($symbol, $block) = @node_at{ $symbol_at, $block_at };
+    die "$file: Verzeichnis zeigt fuer $name ins Leere\n"
+      unless $symbol && $symbol->{tag} eq '8' && (!$block_at || $block && $block->{tag} eq BLOCK_ENTRY);
+    my @pins = grep { defined } map { LWcct::kid($_, 'h') } LWcct::kids(LWcct::kid($symbol, '9'), LWcct::PIN_CODE);
+    push @entries, {
+      name   => $name,
+      symbol => LWcct::raw($lib, $symbol),
+      block  => $block_at ? LWcct::blob($lib, LWcct::required($block, LWcct::LIB_BLOCK)) : undef,
+      pins   => [ map { $_->{str} } @pins ],
+    };
+  }
+  return \@entries;
+}
+
+# Erst in eine Zwischendatei schreiben und gegenlesen; die Bibliothek wird erst danach ersetzt, die alte bleibt als .bak
+sub write_library {
+  my ($file, $entries) = @_;
+  my $new = "$file.tmp";
+  LWcct::write_file($new, library_text($entries));
+  if (my $difference = difference($entries, $new)) {
+    unlink $new;
+    die "Gegenlesen: $difference";
+  }
+  if (-e $file) {
+    unlink "$file.bak";
+    rename $file, "$file.bak" or die "$file.bak: $!\n";
+  }
+  rename $new, $file or die "$file: $! (neue Fassung liegt in $new)\n";
+  return;
+}
+
+sub library_text {
+  my ($entries) = @_;
+  my $head_length = length sprintf FILE_HEAD, 0;
+  my ($body, $directory) = ('', '');
+  for my $entry (@$entries) {
+    my $block_at = 0;
+    if (defined $entry->{block}) {
+      $block_at = $head_length + length $body;
+      my $block = LWcct::entry(LWcct::LIB_BLOCK, sprintf('%X"', length $entry->{block}), $entry->{block});
+      $body .= LWcct::entry(BLOCK_ENTRY, padded_name($entry->{name}), $block);
+    }
+    my $symbol_at = $head_length + length $body;
+    $body .= $entry->{symbol};
+    $directory .= LWcct::entry('u', LWcct::str_tag('g', $entry->{name}),
+      LWcct::entry('x', LWcct::hxs($symbol_at)), LWcct::entry('~', sprintf '%08X', $block_at));
+  }
+  return sprintf(FILE_HEAD, $head_length + length $body) . $body . LWcct::entry('t', $directory) . ')';
+}
+
+sub padded_name {
+  my ($name) = @_;
+  die "Name '$name' laenger als " . NAME_LENGTH . " Zeichen\n" if length $name > NAME_LENGTH;
+  return LWcct::entry(LWlib::LIB_NAME, sprintf(' %X "%-*s', length $name, NAME_LENGTH, $name));
+}
+
+# Unterschied zwischen den Eintraegen und der geschriebenen Datei; '' = gleich
+sub difference {
+  my ($entries, $file) = @_;
+  my $written = eval { read_library($file) } or return $@;
+  return "Anzahl falsch\n" unless @$written == @$entries;
+  for my $i (0 .. $#$entries) {
+    my ($is, $should) = ($written->[$i], $entries->[$i]);
+    return "$should->{name} weicht ab\n"
+      unless $is->{symbol} eq $should->{symbol} && ($is->{block} // '') eq ($should->{block} // '');
+  }
+  return '';
+}
+
+# ---------------------------------------------------------------- neuer Eintrag aus einer .cct
+sub new_entry {
+  my ($name, $old) = @_;
+  if (defined $option{circuit}) {
+    my $m = LWcct::load($option{circuit});
+    my $symbol = $old ? $old->{symbol} : symbol_from_file($name);
+    return { name => $name, block => circuit_block($m, $m->{top}), symbol => $symbol };
+  }
+  my $file = $option{from} // die "--circuit oder --from angeben\n";
+  my $m    = LWcct::load($file);
+  my $type = LWcct::type_named($m, $name) or die "Typ $name nicht in $file\n";
+  return { name => $name, block => type_block($m, $type), symbol => library_symbol($m, $type) };
+}
+
+sub symbol_from_file {
+  my ($name) = @_;
+  my $file = $option{symbol} // die "$name ist neu: --symbol H.cct mit dem Typ $name angeben\n";
+  my $m    = LWcct::load($file);
+  my $type = LWcct::type_named($m, $name) or die "Typ $name nicht in $file\n";
+  return library_symbol($m, $type);
+}
+
+sub type_block {
+  my ($m, $type) = @_;
+  return circuit_block($m, LWcct::circuit_of_type($m, $type->{key})) if LWcct::is_subcircuit($type);
+  return LWcct::blob($m, LWlogic::prom_data_node($type)) if LWcct::kid($type->{node}, 'e');
+  die "$type->{name}: weder Unterschaltung noch PROM-Daten - einfache Bauteile gehoeren in die LogicWorks-Bibliotheken\n";
+}
+
+# Typ-Eintrag einer .cct -> (8 ..) einer .clf; Unterschaltungen stehen ohne Gruppe in der Bibliothek
+sub library_symbol {
+  my ($m, $type) = @_;
+  my $node    = $type->{node};
+  my ($group) = split ' ', $type->{key};
+  my $raw     = sub { my ($tag) = @_; my $kid = LWcct::kid($node, $tag); $kid ? LWcct::raw($m, $kid) : '' };
+  my $box     = LWcct::kid($node, LWlib::BOX);
+  my @own     = grep { !LWlib::is_library_attribute($_) } LWcct::kids($node, LWcct::ATTRIBUTE);
+  return LWcct::entry('8',
+    padded_name($type->{name}), $raw->('l'), '(m0)',
+    $group eq LWlib::SUBCIRCUIT_GROUP ? '' : LWcct::entry('w', $group),
+    $raw->('c'),
+    $box ? LWlib::swapped_box($box) : '',
+    (map { LWcct::raw($m, $_) } @own),
+    library_pins($m, LWcct::required($node, '9')));
+}
+
+sub library_pins {
+  my ($m, $list) = @_;
+  my %known = map { $_ => 1 } 'W', 'I', 'h', LWcct::PIN_CODE, LWcct::PIN_LENGTH;
+  my @pins;
+  for my $pin (LWcct::kids($list, '7')) {
+    my ($x, $y)   = LWcct::atoms(LWcct::kid($pin, 'W'));
+    my $code      = LWcct::at(LWcct::kid($pin, LWcct::PIN_CODE)) // '0';
+    my $direction = LWcct::at(LWcct::kid($pin, 'I')) // '3';
+    my $length    = LWcct::at(LWcct::kid($pin, LWcct::PIN_LENGTH)) // '8C';
+    push @pins, LWcct::entry(LWcct::PIN_CODE, "$x $y $code $direction",
+      LWcct::str_tag('h', LWcct::required($pin, 'h')->{str}),
+      (map { LWcct::raw($m, $_) } grep { !$known{ $_->{tag} } } @{ $pin->{kids} }),
+      $length eq '8C' ? '' : LWcct::entry(LWcct::PIN_LENGTH, $length));
+  }
+  return LWcct::entry('9', LWcct::at($list), @pins);
 }
 
 # ---------------------------------------------------------------- Block einer Unterschaltung
-sub portlist {                                 # Ports der Schaltung (oberste Ebene von $c), nach y, dann x
-  my ($m, $c) = @_; my @p;
-  for my $d (values %{ $c->{dev} }) {
-    my $t = LWcct::type_of($m, $d) or next; next unless $t->{name} =~ /^Port (In|Out|Bidir)$/;
-    my $code = $1 eq 'In' ? 0 : $1 eq 'Out' ? 1 : 2;
-    my ($x, $y) = @{ $d->{pos} // [0, 0] };
-    push @p, [$y, $x, $code, $d->{name} // die "Port ohne Namen (#$d->{id})\n"];
-  }
-  @p = sort { $a->[0] <=> $b->[0] || $a->[1] <=> $b->[1] } @p;
-  return "(9" . sprintf('%X', scalar @p) . join('', map { "(7(\x88$_->[2])" . LWcct::str_tag('h', $_->[3]) . ")" } @p) . ")";
+sub circuit_block {
+  my ($m, $circuit) = @_;
+  my %needed;
+  collect_types($m, $circuit, \%needed);
+  my @types = grep { $needed{ LWcct::normkey(LWcct::at(LWcct::kid($_, 'U'))) } } LWcct::kids($m->{root}{kids}[0], '8');
+  my ($head) = $m->{raw} =~ /^(\(F\w+ \w+)/;
+  return ($head // '(F41000103 D') . port_list($circuit)
+    . LWcct::entry(LWcct::ATTRIBUTE_KEY, '(G10)', LWcct::entry(LWcct::ATTRIBUTE_ID, '64'), LWcct::str_tag('g', 'Timing.Save'))
+    . join('', map { LWcct::raw($m, $_) } @types, $circuit->{node}) . ')';
 }
-sub needed_types {                             # Typschluessel, die eine Schaltung (rekursiv) braucht
-  my ($m, $c, $seen) = @_;
-  for my $d (values %{ $c->{dev} }) {
-    my $k = $d->{type} // next; next if $seen->{$k}++;
-    my ($sub) = grep { $_->{owner} eq "type:$k" } @{ $m->{circuits} };
-    needed_types($m, $sub, $seen) if $sub;
-  }
-  return $seen;
-}
-sub blob_sub {
-  my ($m, $c, $E) = @_;                        # $c Schaltung (Modell), $E ihr E-Knoten
-  my $need = needed_types($m, $c, {});
-  my $F = $m->{root}{kids}[0]; my $types = '';
-  LWcct::walk($m->{root}, sub { my $n = shift; return unless $n->{tag} eq '8'; my $u = LWcct::kid($n, 'U') or return;
-    $types .= LWcct::raw($m, $n) if $need->{ LWcct::normkey(LWcct::at($u)) } && $n->{parent} == $F });
-  my $hdr = substr($m->{raw}, 0, 13) =~ /^(\(F\w+ \w+)/ ? $1 : '(F41000103 D';
-  return $hdr . portlist($m, $c) . "(\x85(G10)(\x8464)" . LWcct::str_tag('g', 'Timing.Save') . ")" . $types . LWcct::raw($m, $E) . ")";
-}
-sub dev_pos { my ($m, $c) = @_; for my $d (values %{ $c->{dev} }) { my $w = LWcct::kid($d->{node}, 'W') or next; $d->{pos} = [map { LWcct::hx($_) } split ' ', LWcct::at($w)] } }
 
-# ---------------------------------------------------------------- Befehle
-if ($cmd eq 'list') {
-  my @libs = $lib ? ($lib) : LWlib::libfiles(); die "keine Bibliothek gefunden (" . join(', ', @LWlib::LIBDIRS) . ")\n" unless @libs;
-  for my $f (@libs) {
-    print "== $f\n" unless $lib;
-    for my $x (@{ lib_read($f) }) {
-      my $art = !defined $x->{blob} ? 'Grundbaustein' : substr($x->{blob}, 0, 2) eq '(F' ? 'Unterschaltung' : 'PROM/RAM-Daten';
-      printf "%-32s %-15s %8s  %s\n", $x->{name}, $art, defined $x->{blob} ? length($x->{blob}) . ' B' : '', join ' ', @{ $x->{pins} };
-    }
+# Typschluessel, die eine Schaltung mit ihren Unterschaltungen braucht
+sub collect_types {
+  my ($m, $circuit, $needed) = @_;
+  for my $key (map { $_->{type} } LWcct::devices($circuit)) {
+    next if $needed->{$key}++;
+    my $inner = LWcct::circuit_of_type($m, $key) or next;
+    collect_types($m, $inner, $needed);
   }
-  exit 0;
+  return;
 }
-if ($cmd eq 'extract') {
-  my ($name, $out) = @pos; my ($x) = grep { $_->{name} eq $name } @{ lib_read($lib) } or die "$name nicht in $lib\n";
-  die "$name ist ein Grundbaustein von LogicWorks, er hat keinen Block zum Auspacken\n" unless defined $x->{blob};
-  open my $h, '>:raw', $out or die "$out: $!\n"; print $h $x->{blob}; close $h; print "$name -> $out (" . length($x->{blob}) . " Byte)\n"; exit 0;
+
+# Ports der Schaltung nach y, dann x
+sub port_list {
+  my ($circuit) = @_;
+  my @ports;
+  for my $device (sort { $a->{y} <=> $b->{y} || $a->{x} <=> $b->{x} } LWcct::devices($circuit)) {
+    my ($kind) = $device->{tname} =~ /^Port (In|Out|Bidir)$/ or next;
+    my $name = $device->{name} // die "Port ohne Namen (#$device->{id})\n";
+    push @ports, LWcct::entry('7', LWcct::entry(LWcct::PIN_CODE, $PORT_CODE{$kind}), LWcct::str_tag('h', $name));
+  }
+  return LWcct::entry('9', LWcct::hxs(scalar @ports), @ports);
 }
-if ($cmd eq 'copy') {                         # unveraendert neu schreiben (Pruefung des Schreibens, raeumt alte Fassungen weg)
-  my $e = lib_read($lib); lib_write(($o{target} // die "--target fehlt\n"), $e); print "geschrieben: $o{target} (" . (-s $o{target}) . " Byte)\n"; exit 0;
-}
-die "unbekannter Befehl $cmd\n" unless $cmd eq 'set';
-my $e = -e $lib ? lib_read($lib) : [];
-my $ziel = $o{target} // $lib;
-my $PROG = $ENV{LW_PROGRAMM} // q{LogicWorks.exe};   # LW_PROGRAMM nur fuer den Test
-die "LogicWorks laeuft - bitte erst schliessen (es haelt Bibliotheken offen)\n" if !$ENV{LW_CLF_TROTZDEM} && `tasklist` =~ /^\Q$PROG\E\s/mi;   # ohne Schalter: Git Bash macht aus /FI einen Pfad, und 2>NUL wird dort zur Datei NUL
-for my $name (split /,/, $pos[0] // die "NAME fehlt\n") {
-  my ($old) = grep { $_->{name} eq $name } @$e; my %neu = (name => $name);
-  if ($o{circuit}) {
-    my $m = LWcct::load($o{circuit}); my ($c) = grep { $_->{owner} eq 'top' } @{ $m->{circuits} }; dev_pos($m, $c);
-    my ($E) = grep { $_->{tag} eq 'E' } @{ $m->{root}{kids}[0]{kids} };
-    $neu{blob} = blob_sub($m, $c, $E);
-    if ($old) { $neu{sym} = $old->{sym} }
-    else { my $h = LWcct::load($o{symbol} // die "$name ist neu: --symbol H.cct mit dem Typ $name angeben\n");
-           my ($t) = grep { $_->{name} eq $name } values %{ $h->{types} } or die "Typ $name nicht in $o{symbol}\n"; $neu{sym} = sym_lib($h, $t) }
-  } elsif ($o{from}) {
-    my $m = LWcct::load($o{from}); my @t = grep { $_->{name} eq $name } values %{ $m->{types} } or die "Typ $name nicht in $o{from}\n";
-    my $t = $t[0]; my $n = $t->{node};
-    if (my $E = LWcct::kid($n, 'E')) {
-      my ($c) = grep { $_->{owner} eq "type:$t->{key}" } @{ $m->{circuits} }; dev_pos($m, $c); $neu{blob} = blob_sub($m, $c, $E);
-    } elsif (my $d = LWcct::kid($n, 'e')) {
-      my $r = LWcct::kid($d, 'r') or die "$name: (e) ohne Daten\n"; $neu{blob} = substr($m->{raw}, $r->{blob}[0], $r->{blob}[1]);
-    } else { die "$name: weder Unterschaltung noch PROM-Daten - einfache Bauteile gehoeren in die LogicWorks-Bibliotheken\n" }
-    $neu{sym} = sym_lib($m, $t);
-  } else { die "--circuit oder --from angeben\n" }
-  if ($old) { %$old = %neu; print "ersetzt: $name\n" } else { push @$e, \%neu; print "neu:     $name\n" }
-}
-lib_write($ziel, $e);
-print "geschrieben: $ziel (" . scalar(@$e) . " Eintraege, " . (-s $ziel) . " Byte)\n";

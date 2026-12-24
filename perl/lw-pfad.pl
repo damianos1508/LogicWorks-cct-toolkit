@@ -1,108 +1,354 @@
 #!/usr/bin/perl
 # lw-pfad: kritischer Pfad (laengste Laufzeit) einer Schaltung, Unterschaltungen werden mitgerechnet.
-#   perl lw-pfad.pl <datei.cct> [--to NETZ,NETZ..] [--all] [--stages] [--ge] [--shortest]
+#   perl lw-pfad.pl <datei.cct> [--to NETZ,NETZ..] [--all] [--stages | --ge] [--shortest] [--time NETZ,..] [--names]
+#   --to NETZ,..    nur diese Ziele (Netz- oder Zielname)
+#   --all           alle Ziele statt der 25 langsamsten
+#   --stages        ohne Annahmen ueber ns: jedes LogicWorks-Bauteil (Gatter, Mux, Treiber, PROM) zaehlt 1 Stufe
+#   --ge            Stufen in den Zellen der Kurs-Tabelle GateEquivalents (AND2-4, OR2-4, NOR2-4, NAND2-8, XOR2/XNOR2,
+#                   Inv, Mult2:1/4:1/8:1, Tri-State-Buffer): breitere Gatter = Baum dieser Zellen (AND-5 = 2 Stufen,
+#                   XOR-8 = 3 Stufen), Inversionskreis am Eingang = Inv = +1 Stufe. Der PROM steht nicht in der Tabelle
+#                   und zaehlt 1 Stufe.
+#                   Bei --stages und --ge zaehlen Takt->Q und Setup 0 (nur Bauteile zwischen den Registern).
+#   --shortest      kuerzester Pfad von einem FF-Ausgang zu einem FF-D-Eingang (fuer die Hold-Pruefung), Zeit ab der
+#                   Aenderung von Q; mit der Zahl der Stufen, damit man mit Mindestzeiten weiterrechnen kann
+#   --time NETZ,..  Ankunftszeit einzelner Netze (Name oder N<id>, auch in Unterschaltungen: jeder Name, der so endet)
+#   --names         gleichnamige, aber getrennte Netze einer Ebene zusammenfassen (LogicWorks verbindet sie nicht)
 # Quellen: Port In / Schalter / Tastaturen der obersten Ebene (Zeit 0) und Flipflop-Ausgaenge (Takt->Q).
-# Ziele:   Port Out / Anzeigen der obersten Ebene und Flipflop-D-Eingaenge (+ Setup).
-# Laufzeiten (74S-Typwerte wie in der Spezifikation, ns): UND/ODER/NAND/NOR 5, XOR/XNOR 10,5, NOT/Buffer 5,
-#   Mux-8 Daten 12 / Auswahl 18, Mux-4 und Mux-2 Daten 7,5 / Auswahl 15, D-FF Takt->Q 9, Setup 3,
-#   Tri-State-Treiber (Buffer-n T.S., wie 74S244) Daten 6 / Freigabe 10, PROM (Wizard) Adresse -> Daten 35.
-#   Port Bidir oben = Eingang und Ausgang.
+# Ziele:   Port Out / Anzeigen der obersten Ebene und Flipflop-D-Eingaenge (+ Setup). Port Bidir oben = beides.
+# Laufzeiten (74S-Typwerte, ns): siehe Konstanten.
 # Ausgabe: je Ziel die Ankunftszeit, dazu der laengste Pfad Schritt fuer Schritt.
-use strict; use warnings; use FindBin; use lib $FindBin::Bin; use LWcct;
-my @a = grep { !/^--/ } @ARGV; my ($file) = @a; die "Aufruf: perl lw-pfad.pl <datei.cct> [--to NETZ,..] [--all]\n" unless $file;
-my %opt; for (my $i = 0; $i < @ARGV; $i++) { $opt{bis} = $ARGV[$i + 1] if $ARGV[$i] eq '--to'; $opt{alle} = 1 if $ARGV[$i] eq "--all"; $opt{namen} = 1 if $ARGV[$i] eq "--names" }
-my $m = LWcct::load($file);
-my %par; sub fnd { my $x = shift; $par{$x} //= $x; $par{$x} = fnd($par{$x}) if $par{$x} ne $x; $par{$x} } sub uni { my ($a, $b) = @_; $a = fnd($a); $b = fnd($b); $par{$a} = $b if $a ne $b }
-my (@gates, %src, %snk, %nname);
-sub delay { my $t = shift;
-  return [5, 'g'] if $t =~ /^(N?AND|N?OR)-?\d( \(\d-Inv\))?$/ || $t =~ /^(NOT|Buffer-1)$/;
-  # XOR mit n Eingaengen = Baum aus XOR-2: ceil(log2 n) Stufen zu 10,5 ns
-  if ($t =~ /^XN?OR-?(\d)$/) { my $s = 0; $s++ while (1 << $s) < $1; return [10.5 * $s, 'g'] } return undef }
-sub walkc { my ($c, $path, $pmap) = @_;               # pmap: Portname -> aeusseres Netz
-  my %byname;
-  for my $n (@{ $c->{nets} }) { my $id = "$path:$n->{id}"; fnd($id); $nname{$id} //= ($path eq 'top' ? '' : "$path/") . ($n->{name} // "N$n->{id}");
-    # Getrennte Netze mit gleichem Namen verbindet LogicWorks NICHT (wie lw-sim); nur mit --names zusammenfassen
-    if (defined $n->{name} && $opt{namen}) { if ($byname{ $n->{name} }) { uni($id, $byname{ $n->{name} }) } else { $byname{ $n->{name} } = $id } } }
-  my $net = sub { my ($d, $no) = @_; my $nn = $c->{pin2net}{"$d->{id}.$no"} or return undef; "$path:$nn->{id}" };
-  for my $d (values %{ $c->{dev} }) { my $t = LWcct::type_of($m, $d) or next; my $tn = $t->{name}; my @p = @{ $t->{pins} };
-    my %pn; for my $i (1 .. @p) { $pn{ $p[$i - 1]{name} } = $net->($d, $i) }
-    if ($tn =~ /^Port (In|Out|Bidir)$/) { my $nm = $d->{name} // ''; if ($nm eq '' && $pmap) { my $nn = $c->{pin2net}{"$d->{id}.1"}; $nm = $nn->{name} // '' if $nn } my $in = $pn{PIN1} // $pn{PORT} or next;
-      if ($pmap) { uni($in, $pmap->{$nm}) if $pmap->{$nm} } else { $src{$in} = [0, "Eingang $nm"] if $tn ne 'Port Out'; $snk{$in} = [0, "Ausgang $nm"] if $tn ne 'Port In' } next }
-    if ($tn =~ /^Buffer-(\d+) T\.S\.$/) { my $k = $1; my ($en) = grep { /^(OE|EN)/ } keys %pn;   # 74S244: Daten 6 ns, Freigabe 10 ns
-      for my $i (0 .. $k - 1) { my $q = $pn{"Q$i"} or next; push @gates, [ "$path/" . ($d->{name} // "#$d->{id}") . "($tn)", $pn{"D$i"}, $q, 6 ] if $pn{"D$i"};
-        push @gates, [ "$path/" . ($d->{name} // "#$d->{id}") . "($tn)", $pn{$en}, $q, 10 ] if $en && $pn{$en} } next }
-    if ($tn =~ /^(Binary Switch|Hex Keyboard)/) { $src{$_} = [0, "Eingang " . ($d->{name} // $tn)] for grep { defined } values %pn; next }
-    if ($tn =~ /^(Hex Display|Binary Probe)/) { $snk{$_} = [0, "Anzeige " . ($d->{name} // $tn)] for grep { defined } values %pn; next }
-    if ($tn =~ /^D Flip Flop/) { my $dn = ($d->{name} // "#$d->{id}"); $src{ $pn{Q} } = [9, "FF $path/$dn.Q"] if $pn{Q}; $src{ $pn{'Q/'} } = [9, "FF $path/$dn.Q/"] if $pn{'Q/'};
-      $snk{ $pn{D} } = [3, "FF $path/$dn.D"] if $pn{D}; next }
-    if ($tn =~ /^Mux-(\d)/) { my $dd = $1 == 8 ? [12, 18] : [7.5, 15];
-      my $nm = "$path/" . ($d->{name} // "#$d->{id}") . "($tn)";
-      if ($tn =~ /^Mux-\d+x\d+/) {   # mehrere Teile (Mux-2x4 T.S.): kDj -> kQ, Auswahl und Freigabe -> alle kQ
-        for my $k (keys %pn) { next unless defined $pn{$k};
-          if ($k =~ /^(\d+)D\d+$/) { push @gates, [ $nm, $pn{$k}, $pn{"$1Q"}, $dd->[0] ] if $pn{"$1Q"} }
-          elsif ($k =~ /^(S|EN)/) { push @gates, [ $nm, $pn{$k}, $pn{$_}, $dd->[1] ] for grep { /^\d+Q$/ && $pn{$_} } keys %pn } } next }
-      for my $k (keys %pn) { next unless defined $pn{$k} && $k ne 'Q'; push @gates, [ $nm, $pn{$k}, $pn{Q}, $k =~ /^S/ ? $dd->[1] : $k =~ /^EN/ ? $dd->[1] : $dd->[0] ] if $pn{Q} } next }
-    if (LWcct::kid($t->{node}, 'e') && exists $pn{In0}) {   # PROM aus dem Wizard: Adresse -> Daten 35 ns (Ausgaenge = Pins mit Ausgangsart)
-      for my $o (map { $_->{name} } grep { $_->{out} } @p) { next unless $pn{$o}; for my $i (grep { /^In\d+$/ } keys %pn) { push @gates, [ "$path/" . ($d->{name} // "#$d->{id}") . "(PROM)", $pn{$i}, $pn{$o}, 35 ] if $pn{$i} } } next }
-    if (my $dl = delay($tn)) { my ($o) = grep { $_->{out} } @p; next unless $o; my $on = $pn{ $o->{name} } or next;
-      for my $pp (@p) { next if $pp->{out}; my $in = $pn{ $pp->{name} } or next; push @gates, [ "$path/" . ($d->{name} // "#$d->{id}") . "($tn)", $in, $on, $dl->[0] + ($pp->{inv} ? 5 : 0), $pp->{inv} ? 1 : 0 ] } next }   # Inversionskreis am Eingang = NOT davor
-    if (my $sc = LWcct::circuit_for_instance($m, $d)) { my %map; for my $k (keys %pn) { $map{$k} = $pn{$k} if defined $pn{$k} }
-      walkc($sc, "$path/" . ($d->{name} // "#$d->{id}") . "[$tn]", \%map); next }
-    if ($tn =~ /^Reg-\d/) { my $dn = ($d->{name} // "#$d->{id}");   # Register wie D-FF: Takt->Q 9 ns, Setup 3 ns
-      for my $k (grep { /^Q\d+$/ } keys %pn) { $src{ $pn{$k} } = [9, "FF $path/$dn.$k"] if $pn{$k} }
-      for my $k (grep { /^D\d+$/ } keys %pn) { $snk{ $pn{$k} } = [3, "FF $path/$dn.$k"] if $pn{$k} } next }
-    if ($tn eq 'TSBUF4') { my $nm = "$path/" . ($d->{name} // "#$d->{id}") . "(TSBUF4)";   # 74xx-Tri-State: PIN1-4 -> PIN5-8, PIN9 Freigabe
-      for my $i (1 .. 4) { my $q = $pn{ "PIN" . ($i + 4) } or next; push @gates, [ $nm, $pn{"PIN$i"}, $q, 6 ] if $pn{"PIN$i"}; push @gates, [ $nm, $pn{PIN9}, $q, 10 ] if $pn{PIN9} } next }
-    next if $tn =~ /^(Breakout|Ground|GND|\+5V)$/;
-    warn "  Hinweis: Bauteil $tn ($path) ohne Laufzeitmodell - ignoriert\n" }
+use strict;
+use warnings;
+use FindBin;
+use lib $FindBin::Bin;
+use LWcct;
+use LWlogic;
+use LWunion;
+
+use constant {
+  GATE           => 5,       # UND/ODER/NAND/NOR, NOT, Buffer; auch der Inversionskreis an einem Eingang
+  XOR_LEVEL      => 10.5,    # XOR/XNOR mit n Eingaengen = Baum aus XOR-2
+  CLOCK_TO_Q     => 9,
+  SETUP          => 3,
+  DRIVER_DATA    => 6,       # Tri-State-Treiber wie 74S244
+  DRIVER_ENABLE  => 10,
+  PROM_ACCESS    => 35,
+  TOLERANCE      => 1e-9,
+  MOST_STEPS     => 2_000_000,
+  SHOWN_TARGETS  => 25,
+};
+
+# Bauteiltyp -> Funktion, die seine Wege eintraegt; der erste Treffer zaehlt
+my @MODELS = (
+  [ qr/^Buffer-\d+ T\.S\.$/                               => \&add_driver ],
+  [ qr/^TSBUF4$/                                          => \&add_library_driver ],
+  [ qr/^(?:Binary Switch|Hex Keyboard)/                   => \&add_input ],
+  [ qr/^(?:Hex Display|Binary Probe)/                     => \&add_display ],
+  [ qr/^(?:D Flip Flop|Reg-\d)/                           => \&add_register ],
+  [ qr/^Mux-\d/                                           => \&add_multiplexer ],
+  [ qr/^(?:(?:N?AND|N?OR|XN?OR)-?\d(?: \(\d-Inv\))?|NOT|Buffer-1)$/ => \&add_gate ],
+  [ qr/^(?:Breakout|Ground|GND|\+5V)$/                    => sub { } ],
+);
+
+my $usage  = 'perl lw-pfad.pl <datei.cct> [--to NETZ,..] [--all] [--stages | --ge] [--shortest] [--time NETZ,..] [--names]';
+my %option = LWcct::options($usage, 1, 'to=s', 'all', 'stages', 'ge', 'shortest', 'time=s', 'names');
+my $m      = LWcct::load($ARGV[0]);
+my $nets   = LWunion->new;
+my (@arcs, %source, %target, %net_name);    # source, target: Netz -> { time, label }
+add_circuit($m->{top}, 'top', undef);
+my $unit = count_stages() ? 'Stufen' : 'ns';
+
+my %arcs_from;
+push @{ $arcs_from{ $nets->find($_->{from}) } }, $_ for @arcs;
+my %name_of = net_names();
+
+if    ($option{shortest})     { report_shortest() }
+elsif (defined $option{time}) { report_times(split /,/, $option{time}) }
+else                          { report_longest() }
+
+# ---------------------------------------------------------------- Schaltung -> Wege
+# $outer: Portname -> aeusseres Netz, undef in der obersten Ebene
+sub add_circuit {
+  my ($circuit, $path, $outer) = @_;
+  my %first;
+  for my $net (@{ $circuit->{nets} }) {
+    my $id = "$path:$net->{id}";
+    $nets->find($id);
+    $net_name{$id} = ($path eq 'top' ? '' : "$path/") . LWcct::net_name($net);
+    $nets->join_sets($id, $first{ $net->{name} } //= $id) if $option{names} && defined $net->{name};
+  }
+  add_device($circuit, $_, $path, $outer) for LWcct::devices($circuit);
+  return;
 }
-walkc($m->{top}, 'top', undef);
-# --stages: ohne Annahmen ueber ns - jedes LogicWorks-Bauteil (Gatter, Mux, Treiber, PROM) zaehlt 1 Stufe;
-# Takt->Q und Setup = 0 (gezaehlt werden nur Bauteile zwischen den Registern).
-# --ge: Stufen in den Zellen der Kurs-Tabelle GateEquivalents (AND2-4, OR2-4, NOR2-4, NAND2-8, XOR2/XNOR2, Inv,
-# Mult2:1/4:1/8:1, Tri-State-Buffer): breitere Gatter = Baum dieser Zellen (AND-5 = 2 Stufen, XOR-8 = 3 Stufen),
-# Inversionskreis am Eingang = Inv = +1 Stufe. Der PROM steht nicht in der Tabelle und zaehlt 1 Stufe.
-my $EH = 'Zeit/ns';
-sub ge_stufen { my ($tn, $inv) = @_; my $s = 1;
-  if ($tn =~ /^(NAND|AND|NOR|OR)-?(\d+)/) { my ($g, $n) = ($1, $2); my $max = $g eq 'NAND' ? 8 : 4; $s = 0; my $k = 1; while ($k < $n) { $k *= $max; $s++ } $s ||= 1 }
-  elsif ($tn =~ /^XN?OR-?(\d+)/) { my $n = $1; $s = 0; $s++ while (1 << $s) < $n; $s ||= 1 }
-  $s + ($inv ? 1 : 0) }
-if (grep { $_ eq '--stages' } @ARGV) { $EH = 'Stufen'; $_->[3] = 1 for @gates; $_->[0] = 0 for values %src; $_->[0] = 0 for values %snk }
-if (grep { $_ eq '--ge' } @ARGV) { $EH = 'Stufen'; for my $g (@gates) { my ($tn) = $g->[0] =~ /\(([^()]*(?:\([^()]*\))?)\)$/; $g->[3] = ge_stufen($tn // '', $g->[4]) }
-  $_->[0] = 0 for values %src; $_->[0] = 0 for values %snk }
-# Graph auf Wurzeln, laengster Pfad (Bellman-Ford-artig auf DAG, Rueckkopplung nur ueber FF)
-my %out; for my $g (@gates) { push @{ $out{ fnd($g->[1]) } }, $g }
-# --shortest: kuerzester Pfad von einem FF-Ausgang zu einem FF-D-Eingang (fuer die Hold-Pruefung). Zeit ab Q-Aenderung,
-# mit denselben Gatterzeiten; ausgegeben werden Zeit und Anzahl Stufen, damit man mit Mindestzeiten weiterrechnen kann.
-if (grep { $_ eq '--shortest' } @ARGV) {
-  my (%k, %kp, @kq); for my $s (keys %src) { next unless $src{$s}[1] =~ /^FF /; my $r = fnd($s); $k{$r} = 0; $kp{$r} = [ undef, $src{$s}[1], 0, 0 ]; push @kq, $r }
-  while (@kq) { my $n = shift @kq; for my $g (@{ $out{$n} || [] }) { my $o = fnd($g->[2]); my $tt = $k{$n} + $g->[3];
-      if (!defined $k{$o} || $tt < $k{$o} - 1e-9) { $k{$o} = $tt; $kp{$o} = [ $n, $g->[0], $g->[3], $kp{$n}[3] + 1 ]; push @kq, $o } } }
-  my %nmk; for my $id (keys %nname) { my $r = fnd($id); $nmk{$r} //= $nname{$id} }
-  my @r = sort { $a->[0] <=> $b->[0] } map { my $r = fnd($_); defined $k{$r} && $snk{$_}[1] =~ /^FF / ? [ $k{$r}, $snk{$_}[1], $r ] : () } keys %snk;
-  printf "%-10s %-6s %s\n", 'Zeit/ns', 'Stufen', 'Ziel (kuerzester Weg ab einem FF-Ausgang, ohne Takt->Q)';
-  my %s2; for my $x (@r) { next if $s2{ $x->[1] }++; printf "%7.1f    %3d     %s\n", $x->[0], $kp{ $x->[2] }[3], $x->[1] }
-  if (@r) { my $x = $r[0]; print "\nKuerzester Pfad bis $x->[1]:\n"; my @st; my $n = $x->[2];
-    while (defined $n) { my $p = $kp{$n}; push @st, sprintf("  %7.1f  %-40s %s", $k{$n}, $nmk{$n} // '?', $p->[0] ? "<- $p->[1] (+$p->[2])" : "Start: $p->[1]"); $n = $p->[0] } print "$_\n" for reverse @st }
-  exit 0 }
-my (%t, %prev); my @q;
-for my $s (keys %src) { my $r = fnd($s); if (!defined $t{$r} || $src{$s}[0] > $t{$r}) { $t{$r} = $src{$s}[0]; $prev{$r} = [ undef, $src{$s}[1] ] } push @q, $r }
-my $it = 0;
-while (@q) { my $n = shift @q; die "Schleife ohne Flipflop?\n" if ++$it > 2_000_000;
-  for my $g (@{ $out{$n} || [] }) { my $o = fnd($g->[2]); my $tt = $t{$n} + $g->[3];
-    # Transceiver (74_245): nicht durch beide Richtungen desselben Bausteins hintereinander laufen (sonst Schleife Bus <-> innen)
-    if ($g->[0] =~ /^(.*\[74_245\])\//) { my $x = $1; my $pg = $prev{$n} && $prev{$n}[0] ? $prev{$n}[1] : ''; next if index($pg, "$x/") == 0 }
-    if (!defined $t{$o} || $tt > $t{$o} + 1e-9) { $t{$o} = $tt; $prev{$o} = [ $n, $g->[0], $g->[3] ]; push @q, $o } } }
-my %nm; for my $id (keys %nname) { my $r = fnd($id); $nm{$r} = $nname{$id} if !defined $nm{$r} || ($nname{$id} !~ /^N[0-9A-F]+$/ && length($nname{$id}) < length($nm{$r})) }
-# --time NETZ,..: Ankunftszeit einzelner Netze (Name oder N<id>, auch in Unterschaltungen: jeder Name, der so endet)
-if (my ($zl) = map { $ARGV[$_ + 1] } grep { $ARGV[$_] eq '--time' } 0 .. $#ARGV) {
-  for my $z (split /,/, $zl) { my %done; for my $id (sort keys %nname) { next unless $nname{$id} eq $z || $nname{$id} =~ m{/\Q$z\E$}; my $r = fnd($id); next if $done{$r}++;
-      printf "%-10s %s\n", defined $t{$r} ? $t{$r} : '-', $nname{$id} } } exit 0 }
-my @res; for my $s (keys %snk) { my $r = fnd($s); next unless defined $t{$r}; push @res, [ $t{$r} + $snk{$s}[0], $snk{$s}[1], $r ] }
-@res = grep { my $x = $_; grep { $nm{ $x->[2] } =~ /(^|\/)\Q$_\E$/ || $x->[1] =~ /\Q$_\E/ } split /,/, $opt{bis} } @res if $opt{bis};
-@res = sort { $b->[0] <=> $a->[0] } @res;
-printf "%-8s %s\n", $EH, 'Ziel';
-my %seen; for my $r (@res) { next if $seen{"$r->[1]"}++ && !$opt{alle}; printf "%7.1f  %s  (Netz %s)\n", $r->[0], $r->[1], $nm{ $r->[2] } // '?'; last if !$opt{alle} && keys(%seen) >= 25 }
-if (@res) { my $r = $res[0]; print "\nLaengster Pfad (", $r->[0], $EH eq 'Stufen' ? " Stufen" : " ns", ") bis $r->[1]:\n"; my @st; my $n = $r->[2];
-  while (defined $n) { my $p = $prev{$n}; push @st, sprintf("  %7.1f  %-40s %s", $t{$n}, $nm{$n} // '?', $p ? ($p->[0] ? "<- $p->[1] (+$p->[2])" : "Start: $p->[1]") : ''); $n = $p ? $p->[0] : undef }
-  print "$_\n" for reverse @st }
+
+sub add_device {
+  my ($circuit, $device, $path, $outer) = @_;
+  my $type = LWcct::type_of($m, $device) or return;
+  my %net;    # Pinname -> Netz, nur angeschlossene Pins
+  for my $number (1 .. @{ $type->{pins} }) {
+    my $net = $circuit->{pin2net}{"$device->{id}.$number"} or next;
+    $net{ $type->{pins}[ $number - 1 ]{name} } = "$path:$net->{id}";
+  }
+  return add_port($circuit, $device, \%net, $outer) if $type->{name} =~ /^Port (?:In|Out|Bidir)$/;
+
+  my $place = "$path/" . LWcct::dev_name($device);
+  if (my $inner = LWcct::circuit_for_instance($m, $device)) {
+    return add_circuit($inner, "$place\[$type->{name}]", \%net);
+  }
+  my ($model) = map { $_->[1] } grep { $type->{name} =~ $_->[0] } @MODELS;
+  $model //= \&add_prom if LWlogic::is_prom($type);
+  if (!$model) {
+    warn "  Hinweis: Bauteil $type->{name} ($path) ohne Laufzeitmodell - ignoriert\n";
+    return;
+  }
+  $model->({ device => $device, type => $type, place => $place, net => \%net });
+  return;
+}
+
+# Port: innen Verbindung zum aeusseren Netz, oben Quelle bzw. Ziel. Ohne Namen gilt der Name seines Netzes.
+sub add_port {
+  my ($circuit, $device, $net, $outer) = @_;
+  my $inside = $net->{PIN1} // $net->{PORT} // return;    # PORT: Ports aus 74xx-Bibliotheken
+  my $name   = $device->{name} // '';
+  if ($outer) {
+    $name = $circuit->{pin2net}{"$device->{id}.1"}{name} // '' if $name eq '';
+    $nets->join_sets($inside, $outer->{$name}) if $outer->{$name};
+    return;
+  }
+  $source{$inside} = { time => 0, label => "Eingang $name" } if $device->{tname} ne 'Port Out';
+  $target{$inside} = { time => 0, label => "Ausgang $name" } if $device->{tname} ne 'Port In';
+  return;
+}
+
+# Weg von Pin $from zu Pin $to eintragen, wenn beide angeschlossen sind
+sub add_arc {
+  my ($part, $from, $to, $delay, %extra) = @_;
+  my ($in, $out) = @{ $part->{net} }{ $from, $to };
+  return unless $in && $out;
+  my $name = $part->{type}{name};
+  push @arcs, { type => $name, label => "$part->{place}($name)", from => $in, to => $out, delay => $delay, %extra };
+  return;
+}
+
+# angeschlossene Pins, deren Name auf das Muster passt
+sub pins_like {
+  my ($part, $pattern) = @_;
+  return grep { $_ =~ $pattern } sort keys %{ $part->{net} };
+}
+
+sub add_gate {
+  my ($part) = @_;
+  my ($output) = grep { $_->{out} } @{ $part->{type}{pins} };
+  my ($kind, $inputs) = LWlogic::gate_kind($part->{type}{name});
+  my $delay = $kind && $kind =~ /^XN?OR$/ ? XOR_LEVEL * LWlogic::tree_depth($inputs, 2) : GATE;
+  for my $pin (grep { !$_->{out} } @{ $part->{type}{pins} }) {
+    add_arc($part, $pin->{name}, $output->{name}, $delay + ($pin->{inv} ? GATE : 0), inverted => $pin->{inv});
+  }
+  return;
+}
+
+sub add_driver {
+  my ($part) = @_;
+  my ($enable) = pins_like($part, qr/^(?:OE|EN)/);
+  for my $output (pins_like($part, qr/^Q\d+$/)) {
+    add_arc($part, $output =~ s/^Q/D/r, $output, DRIVER_DATA);
+    add_arc($part, $enable, $output, DRIVER_ENABLE) if defined $enable;
+  }
+  return;
+}
+
+# TSBUF4 aus den 74xx-Bibliotheken: PIN1-4 -> PIN5-8, PIN9 = Freigabe
+sub add_library_driver {
+  my ($part) = @_;
+  for my $number (1 .. 4) {
+    my $output = 'PIN' . ($number + 4);
+    add_arc($part, "PIN$number", $output, DRIVER_DATA);
+    add_arc($part, 'PIN9', $output, DRIVER_ENABLE);
+  }
+  return;
+}
+
+# ein Teil (D0.. -> Q) oder mehrere (Mux-2x4: 1D0.. -> 1Q); Auswahl und Freigabe wirken auf alle Ausgaenge
+sub add_multiplexer {
+  my ($part) = @_;
+  my ($inputs) = $part->{type}{name} =~ /^Mux-(\d+)/;
+  my ($data, $select) = $inputs == 8 ? (12, 18) : (7.5, 15);
+  for my $output (pins_like($part, qr/^\d*Q$/)) {
+    my ($section) = $output =~ /^(\d*)/;
+    add_arc($part, $_, $output, $data)   for pins_like($part, qr/^${section}D\d+$/);
+    add_arc($part, $_, $output, $select) for pins_like($part, qr/^(?:S|EN)/);
+  }
+  return;
+}
+
+sub add_prom {
+  my ($part) = @_;
+  for my $output (map { $_->{name} } grep { $_->{out} } @{ $part->{type}{pins} }) {
+    add_arc($part, $_, $output, PROM_ACCESS, label => "$part->{place}(PROM)") for pins_like($part, qr/^In\d+$/);
+  }
+  return;
+}
+
+sub add_register {
+  my ($part) = @_;
+  $source{ $part->{net}{$_} } = { time => CLOCK_TO_Q, label => "FF $part->{place}.$_" } for pins_like($part, qr{^Q\d*/?$});
+  $target{ $part->{net}{$_} } = { time => SETUP,      label => "FF $part->{place}.$_" } for pins_like($part, qr/^D\d*$/);
+  return;
+}
+
+sub add_input {
+  my ($part) = @_;
+  my $label = 'Eingang ' . ($part->{device}{name} // $part->{type}{name});
+  $source{$_} = { time => 0, label => $label } for values %{ $part->{net} };
+  return;
+}
+
+sub add_display {
+  my ($part) = @_;
+  my $label = 'Anzeige ' . ($part->{device}{name} // $part->{type}{name});
+  $target{$_} = { time => 0, label => $label } for values %{ $part->{net} };
+  return;
+}
+
+# --stages, --ge: Stufen statt Zeiten -> gewaehlt?
+sub count_stages {
+  return unless $option{stages} || $option{ge};
+  $_->{time}  = 0 for values %source, values %target;
+  $_->{delay} = $option{ge} ? LWlogic::gate_stages($_->{type}, $_->{inverted}) : 1 for @arcs;
+  return 1;
+}
+
+# Name je verbundenem Netz: moeglichst ein vergebener und der kuerzeste
+sub net_names {
+  my %name_of;
+  for my $id (sort keys %net_name) {
+    my $name = $net_name{$id};
+    my $best = \$name_of{ $nets->find($id) };
+    $$best = $name if !defined $$best || $name !~ /^N[0-9A-F]+$/ && length $name < length $$best;
+  }
+  return %name_of;
+}
+
+# ---------------------------------------------------------------- Wegsuche
+# Zeiten von den Quellen %$start (Netz -> Zeit und Beschriftung) aus fortpflanzen; $sign 1 = laengste, -1 = kuerzeste.
+# -> Netz -> { time, label, delay, from => Netz davor }. Rueckkopplung gibt es nur ueber Flipflops, die trennen.
+sub arrival_times {
+  my ($sign, $start) = @_;
+  my (%at, @queue);
+  for my $id (sort keys %$start) {
+    my $net = $nets->find($id);
+    $at{$net} = { %{ $start->{$id} } } if !$at{$net} || $sign * ($start->{$id}{time} - $at{$net}{time}) > 0;
+    push @queue, $net;
+  }
+  my $steps = 0;
+  while (defined(my $net = shift @queue)) {
+    die "Schleife ohne Flipflop?\n" if ++$steps > MOST_STEPS;
+    for my $arc (@{ $arcs_from{$net} // [] }) {
+      next if turns_back($at{$net}, $arc);
+      my $to   = $nets->find($arc->{to});
+      my $time = $at{$net}{time} + $arc->{delay};
+      next if $at{$to} && $sign * ($time - $at{$to}{time}) <= TOLERANCE;
+      $at{$to} = { time => $time, label => $arc->{label}, delay => $arc->{delay}, from => $net };
+      push @queue, $to;
+    }
+  }
+  return \%at;
+}
+
+# Transceiver (74_245): nicht durch beide Richtungen desselben Bausteins hintereinander laufen (sonst Schleife Bus <-> innen)
+sub turns_back {
+  my ($arrival, $arc) = @_;
+  my ($transceiver) = $arc->{label} =~ m{^(.*\[74_245\]/)} or return 0;
+  return defined $arrival->{from} && index($arrival->{label}, $transceiver) == 0;
+}
+
+# Netze des Wegs, der in $net endet, vom Anfang an
+sub path_to {
+  my ($at, $net) = @_;
+  my @path;
+  while (defined $net) {
+    unshift @path, $net;
+    $net = $at->{$net}{from};
+  }
+  return @path;
+}
+
+# Ziele { time, label, net }, die beste Zeit zuerst
+sub reached_targets {
+  my ($sign, $at) = @_;
+  my @reached;
+  for my $id (keys %target) {
+    my $net = $nets->find($id);
+    push @reached, { time => $at->{$net}{time} + $target{$id}{time}, label => $target{$id}{label}, net => $net } if $at->{$net};
+  }
+  return sort { $sign * ($b->{time} <=> $a->{time}) || $a->{label} cmp $b->{label} || $a->{net} cmp $b->{net} } @reached;
+}
+
+# ---------------------------------------------------------------- Ausgabe
+sub report_longest {
+  my $at      = arrival_times(1, \%source);
+  my @targets = reached_targets(1, $at);
+  if (defined $option{to}) {
+    my @wanted = split /,/, $option{to};
+    @targets = grep { is_wanted($_, @wanted) } @targets;
+  }
+  printf "%-8s %s\n", $unit eq 'ns' ? 'Zeit/ns' : $unit, 'Ziel';
+  my %seen;
+  for my $target (@targets) {
+    next if $seen{ $target->{label} }++ && !$option{all};
+    printf "%7.1f  %s  (Netz %s)\n", $target->{time}, $target->{label}, $name_of{ $target->{net} };
+    last if !$option{all} && keys %seen >= SHOWN_TARGETS;
+  }
+  return unless @targets;
+  print "\nLaengster Pfad ($targets[0]{time} $unit) bis $targets[0]{label}:\n";
+  print_path($at, $targets[0]{net});
+  return;
+}
+
+sub is_wanted {
+  my ($target, @wanted) = @_;
+  return grep { $name_of{ $target->{net} } =~ m{(?:^|/)\Q$_\E$} || $target->{label} =~ /\Q$_\E/ } @wanted;
+}
+
+sub report_shortest {
+  my %flip_flops = map { $_ => { time => 0, label => $source{$_}{label} } } grep { $source{$_}{label} =~ /^FF / } keys %source;
+  delete @target{ grep { $target{$_}{label} !~ /^FF / } keys %target };
+  $_->{time} = 0 for values %target;
+  my $at      = arrival_times(-1, \%flip_flops);
+  my @targets = reached_targets(-1, $at);
+  printf "%-10s %-6s %s\n", $unit eq 'ns' ? 'Zeit/ns' : $unit, 'Stufen',
+    'Ziel (kuerzester Weg ab einem FF-Ausgang, ohne Takt->Q)';
+  my %seen;
+  for my $target (grep { !$seen{ $_->{label} }++ } @targets) {
+    my @path = path_to($at, $target->{net});
+    printf "%7.1f    %3d     %s\n", $target->{time}, $#path, $target->{label};
+  }
+  return unless @targets;
+  print "\nKuerzester Pfad bis $targets[0]{label}:\n";
+  print_path($at, $targets[0]{net});
+  return;
+}
+
+sub report_times {
+  my @wanted = @_;
+  my $at = arrival_times(1, \%source);
+  for my $wanted (@wanted) {
+    my %seen;
+    for my $id (grep { $net_name{$_} =~ m{(?:^|/)\Q$wanted\E$} } sort keys %net_name) {
+      my $net = $nets->find($id);
+      next if $seen{$net}++;
+      printf "%-10s %s\n", $at->{$net} ? $at->{$net}{time} : '-', $net_name{$id};
+    }
+  }
+  return;
+}
+
+sub print_path {
+  my ($at, $end) = @_;
+  for my $net (path_to($at, $end)) {
+    my $arrival = $at->{$net};
+    printf "  %7.1f  %-40s %s\n", $arrival->{time}, $name_of{$net},
+      defined $arrival->{from} ? "<- $arrival->{label} (+$arrival->{delay})" : "Start: $arrival->{label}";
+  }
+  return;
+}

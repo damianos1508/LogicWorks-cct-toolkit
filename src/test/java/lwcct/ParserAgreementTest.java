@@ -11,6 +11,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.stream.Stream;
+import org.junit.jupiter.api.parallel.Execution;
+import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
@@ -19,6 +21,7 @@ import org.junit.jupiter.params.provider.MethodSource;
  * netlist from every file: devices (id, type, position, name) and nets (name, saved level, pins), on the top
  * level and in every subcircuit type. Skipped when perl is not on the PATH.
  */
+@Execution(ExecutionMode.CONCURRENT)
 class ParserAgreementTest {
 
     static Stream<Path> files() throws IOException {

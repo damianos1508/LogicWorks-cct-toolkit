@@ -63,6 +63,8 @@ public final class Main {
 
     private static int execute(String command, Path in, Path target, PrintStream out) throws IOException {
         Cct cct = Cct.read(in);
+        if (cct.top().node() == null && !command.equals("write"))
+            throw new CctFormatException("enthaelt keine Schaltung (Bibliothek .clf?)");
         switch (command) {
             case "info" -> info(cct, in, out);
             case "check" -> {
@@ -73,7 +75,10 @@ public final class Main {
                 emit(SvgExport.toSvg(cct, cct.top()), target, out);
                 if (target != null) svgLevels(cct, target, out);
             }
-            case "verilog" -> emit(VerilogExport.toVerilog(cct, in.getFileName().toString().replaceFirst("\\.[^.]*$", "")), target, out);
+            case "verilog" -> {
+                String module = in.getFileName().toString().replaceFirst("\\.[^.]*$", "");
+                emit(VerilogExport.toVerilog(cct, module), target, out);
+            }
             default -> throw new IllegalArgumentException(command);
         }
         return OK;

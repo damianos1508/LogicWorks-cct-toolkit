@@ -55,7 +55,8 @@ class SymbolTest {
         assertEquals(new Cct.Placement(-1, 0, 0, 1, 2660 + 280, -1330), c.placement(d));
     }
 
-    /** Every pin stub's inner end must be the placed pin point, on all levels: all eight orientation codes appear in the corpus. */
+    /** Every pin stub's inner end must be the placed pin point, on all levels:
+     *  all eight orientation codes appear in the corpus. */
     @ParameterizedTest(name = "{0}")
     @MethodSource("files")
     void stubsSitOnPlacedPins(Path file) throws Exception {

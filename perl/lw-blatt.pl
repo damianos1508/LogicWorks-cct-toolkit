@@ -5,34 +5,76 @@
 # Ausschnitt) ... (^ eine Seite, A4 hoch: 8260 x 11760)(\xA0 Spalten Zeilen). Von lw-build erzeugte Dateien haben dort
 # "(\xA00 0)" (kein Blatt), dann ragt eine grosse Schaltung ueber den Rand. Geprueft 2026-11-04: LogicWorks oeffnet die
 # so gesetzten Werte (7 x 2 Seiten); aufgebaut wie in von LogicWorks gespeicherten Dateien.
-use strict; use warnings; use FindBin; use lib $FindBin::Bin; use LWcct;
-my @a = grep { !/^--/ } @ARGV; my $rand = 700; for (my $i = 0; $i < @ARGV; $i++) { $rand = $ARGV[$i + 1] if $ARGV[$i] eq '--margin' }
-@a = (); for (my $i = 0; $i < @ARGV; $i++) { if ($ARGV[$i] eq '--margin') { $i++; next } push @a, $ARGV[$i] }
-my ($in, $out) = @a; die "Aufruf: perl lw-blatt.pl <ein.cct> <aus.cct> [--margin 700]\n" unless $out; LWcct::nicht_ueberschreiben($out, $in);
-my $m = LWcct::load($in); my $c = $m->{top}; my $s = $m->{raw};
-my ($x0, $y0, $x1, $y1) = (1e9, 1e9, -1e9, -1e9);
-my $grow = sub { my ($x, $y) = @_; $x0 = $x if $x < $x0; $x1 = $x if $x > $x1; $y0 = $y if $y < $y0; $y1 = $y if $y > $y1 };
-for my $d (values %{ $c->{dev} }) { my $t = LWcct::type_of($m, $d); $grow->($d->{x}, $d->{y});
-  for my $p (@{ $t ? $t->{pins} : [] }) { $grow->($d->{x} + $p->{x}, $d->{y} + $p->{y}) } $grow->($d->{x} + 700, $d->{y} + 300) }
-my $craw = LWcct::raw($m, $c->{node});                                   # Leitungen der obersten Ebene (ohne Typ-Schaltungen)
-while ($craw =~ /\(=(?:\(G[0-9A-F]+\))?(-?[0-9A-F]+) (-?[0-9A-F]+) (-?[0-9A-F]+) (-?[0-9A-F]+)\)/g) { $grow->(LWcct::hx($1), LWcct::hx($2)); $grow->(LWcct::hx($3), LWcct::hx($4)) }
-die "leere Schaltung\n" if $x0 > $x1;
-my ($pw, $ph) = (0x2044, 0x2DF0);
-$x0 -= $rand; $y0 -= $rand; $x1 += $rand; $y1 += $rand;
-my $cols = int(($x1 - $x0 + $pw - 1) / $pw); my $rows = int(($y1 - $y0 + $ph - 1) / $ph);
-my $cx = ($x0 + $x1) / 2; my $cy = ($y0 + $y1) / 2;                      # Blatt mittig um die Schaltung, auf 70 gerundet
-my $bx0 = 70 * int(($cx - $cols * $pw / 2) / 70); my $by0 = 70 * int(($cy - $rows * $ph / 2) / 70);
-my ($bx1, $by1) = ($bx0 + $cols * $pw, $by0 + $rows * $ph);
-my $H = \&LWcct::hxs; my $r4 = sub { join ' ', map { $H->(int $_) } @_ };
-my $BS = chr 92;
-my $A = $r4->($bx0, $by0, $bx1, $by1); my $S = $r4->($bx0 - $pw / 2, $by0 - $ph / 2, $bx1 + $pw / 2, $by1 + $ph / 2); my $V = $r4->($bx0, $by0, $bx0 + $pw, $by0 + $ph);
-my $i = index($s, '(K1(0'); die "Ansichts-Eintrag (K1(0 nicht gefunden\n" if $i < 0;
-my $j = index($s, '(a(G5A)', $i); die "(a(G5A) nicht gefunden\n" if $j < 0;
-my $pre = substr($s, $i, $j - $i);
-$pre =~ s/\((?:\[|\Q$BS\E|\]|_)-?[0-9A-F]+ -?[0-9A-F]+ -?[0-9A-F]+ -?[0-9A-F]+\)//g;  # alte Blattangaben entfernen
-$pre .= "([$A)($BS$S)(]0 0 3820 1669)(_$V)";
-substr($s, $i, $j - $i) = $pre;
-my $k = index($s, '(^0 0 0 0)', $i); substr($s, $k, 10) = '(^-1022 -16F8 1022 16F8)' if $k >= 0 && $k < $i + 600;
-$s =~ s/\(\xA0[0-9A-F]+ [0-9A-F]+\)/(\xA0$cols $rows)/ or die "(\\xA0 ..) nicht gefunden\n";
-open my $o, '>:raw', $out or die "$out: $!\n"; print $o $s; close $o; LWcct::load($out);
-printf "geschrieben: %s  (Blatt %d x %d Seiten A4 hoch, Inhalt x %d..%d, y %d..%d)\n", $out, $cols, $rows, $x0 + $rand, $x1 - $rand, $y0 + $rand, $y1 - $rand;
+use strict;
+use warnings;
+use FindBin;
+use lib $FindBin::Bin;
+use LWcct;
+use List::Util qw(max min);
+use POSIX qw(ceil);
+
+use constant {
+  PAGE_WIDTH   => 0x2044,    # A4 hoch
+  PAGE_HEIGHT  => 0x2DF0,
+  PART_WIDTH   => 700,       # Platz fuer Koerper und Namen rechts unterhalb des Ankers
+  PART_HEIGHT  => 300,
+  SHEET_COUNT  => "\xA0",
+};
+
+my %option = LWcct::options('perl lw-blatt.pl <ein.cct> <aus.cct> [--margin 700]', 2, 'margin=i');
+my ($in, $out) = @ARGV;
+LWcct::refuse_overwrite($out, $in);
+my $margin = $option{margin} // 700;
+
+my $m = LWcct::load($in);
+my ($left, $top, $right, $bottom) = extent($m);
+my $columns = ceil(($right - $left + 2 * $margin) / PAGE_WIDTH);
+my $rows    = ceil(($bottom - $top + 2 * $margin) / PAGE_HEIGHT);
+LWcct::save($out, with_sheet($m->{raw}, ($left + $right) / 2, ($top + $bottom) / 2, $columns, $rows));
+printf "geschrieben: %s  (Blatt %d x %d Seiten A4 hoch, Inhalt x %d..%d, y %d..%d)\n",
+  $out, $columns, $rows, $left, $right, $top, $bottom;
+
+# Rechteck um Bauteile, Pins und Leitungen der obersten Ebene
+sub extent {
+  my ($m) = @_;
+  my (@x, @y);
+  for my $device (LWcct::devices($m->{top})) {
+    my $type = LWcct::type_of($m, $device);
+    my @pins = $type ? @{ $type->{pins} } : ();
+    push @x, map { $device->{x} + $_ } 0, PART_WIDTH,  map { $_->{x} } @pins;
+    push @y, map { $device->{y} + $_ } 0, PART_HEIGHT, map { $_->{y} } @pins;
+  }
+  for my $wire (LWcct::segments(LWcct::raw($m, $m->{top}{node}))) {
+    push @x, @$wire[ 0, 2 ];
+    push @y, @$wire[ 1, 3 ];
+  }
+  die "leere Schaltung\n" unless @x;
+  return (min(@x), min(@y), max(@x), max(@y));
+}
+
+# Blatt aus ganzen Seiten mittig um (cx, cy) in den Ansichts-Eintrag schreiben
+sub with_sheet {
+  my ($raw, $cx, $cy, $columns, $rows) = @_;
+  my $view = index $raw, '(K1(0';
+  die "Ansichts-Eintrag (K1(0 nicht gefunden\n" if $view < 0;
+  my $view_end = index $raw, '(a(G5A)', $view;
+  die "(a(G5A) nicht gefunden\n" if $view_end < 0;
+
+  my ($width, $height) = ($columns * PAGE_WIDTH, $rows * PAGE_HEIGHT);
+  my $x = LWcct::GRID * int(($cx - $width / 2) / LWcct::GRID);
+  my $y = LWcct::GRID * int(($cy - $height / 2) / LWcct::GRID);
+  my ($half_x, $half_y) = (PAGE_WIDTH / 2, PAGE_HEIGHT / 2);
+  my $entries = substr $raw, $view, $view_end - $view;
+  $entries =~ s/\([\[\\\]_](?:-?[0-9A-F]+ ){3}-?[0-9A-F]+\)//g;    # alte Blattangaben
+  $entries .= LWcct::entry('[', LWcct::hex_list($x, $y, $x + $width, $y + $height))
+    . LWcct::entry('\\', LWcct::hex_list($x - $half_x, $y - $half_y, $x + $width + $half_x, $y + $height + $half_y))
+    . '(]0 0 3820 1669)'
+    . LWcct::entry('_', LWcct::hex_list($x, $y, $x + PAGE_WIDTH, $y + PAGE_HEIGHT));
+  substr($raw, $view, $view_end - $view) = $entries;
+
+  my $page = index $raw, '(^0 0 0 0)', $view;
+  substr($raw, $page, 10) = '(^-1022 -16F8 1022 16F8)' if $page >= 0 && $page < $view + 600;
+  my $sheets = SHEET_COUNT;
+  $raw =~ s/\($sheets[0-9A-F]+ [0-9A-F]+\)/($sheets$columns $rows)/ or die "(\\xA0 ..) nicht gefunden\n";
+  return $raw;
+}

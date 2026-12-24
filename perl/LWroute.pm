@@ -5,149 +5,258 @@ package LWroute;
 #   - zwei verschiedene Netze duerfen nie auf derselben Linie liegen (nur senkrechtes Kreuzen ist erlaubt),
 #   - an einer Kreuzung darf keine der beiden Leitungen abknicken (sonst saehe es wie eine Verbindung aus),
 #   - jeder Knick kostet extra, damit die Leitungen gerade und uebersichtlich werden.
-# Mehrpolige Netze: vom Ausgang aus wird jeder weitere Pin an den schon gelegten Baum angeschlossen (T-Abzweig).
-use strict; use warnings;
+# Mehrpolige Netze: jeder weitere Pin wird an den schon gelegten Baum angeschlossen (T-Abzweig).
+use strict;
+use warnings;
+use LWcct;
+use List::Util qw(max min);
 
-our $G = 70;
-my @DIR = ([1, 0], [-1, 0], [0, 1], [0, -1]);   # 0,1 waagerecht; 2,3 senkrecht
-sub ori { $_[0] < 2 ? 'h' : 'v' }
+use constant {
+  GRID       => LWcct::GRID,
+  TURN_COST  => 6,
+  CROSS_COST => 3,
+  BUS_MARGIN => 2,             # Rasterfelder neben einer Buslinie, in denen nichts parallel laufen darf
+};
+my @STEP    = ([ 1, 0 ], [ -1, 0 ], [ 0, 1 ], [ 0, -1 ]);    # 0,1 waagerecht; 2,3 senkrecht
+my @MARGINS = (12, 60, 200);    # Suchrahmen in Rasterfeldern: erst eng, bei Misserfolg weiter (Umwege um Bloecke)
 
+# blocked:  gesperrte Zellen               terminal: Zelle -> Netz, dem das Pin-Ende gehoert
+# occupied: Zelle -> { net, h, v, node }   no_v, no_h: Zellen ohne senkrechte bzw. waagrechte Leitungen
 sub new {
   my ($class) = @_;
-  return bless { blk => {}, occ => {}, term => {} }, $class;
+  return bless { blocked => {}, occupied => {}, terminal => {}, no_v => {}, no_h => {} }, $class;
 }
-sub key { "$_[0],$_[1]" }
-sub cell { my ($x, $y) = @_; (int(($x >= 0 ? $x + $G / 2 : $x - $G / 2) / $G), int(($y >= 0 ? $y + $G / 2 : $y - $G / 2) / $G)) }
 
-# Rechteck (in Einheiten) sperren
-sub block_rect { my ($s, $x0, $y0, $x1, $y1) = @_; my ($i0, $j0) = cell($x0, $y0); my ($i1, $j1) = cell($x1, $y1);
-  for my $i ($i0 .. $i1) { for my $j ($j0 .. $j1) { $s->{blk}{ key($i, $j) } = 1 } } }
-# Anschluss: Stummel-Zellen sperren, Endpunkt gehoert dem Netz
-sub terminal { my ($s, $net, $px, $py, $ox, $oy) = @_; my ($pi, $pj) = cell($px, $py); my ($oi, $oj) = cell($ox, $oy);
-  my ($di, $dj) = ($oi <=> $pi, $oj <=> $pj); my ($i, $j) = ($pi, $pj);
-  while ($i != $oi || $j != $oj) { $s->{blk}{ key($i, $j) } = 1; $i += $di; $j += $dj }
-  $s->{term}{ key($oi, $oj) } = $net; delete $s->{blk}{ key($oi, $oj) } }
-# vorhandenes Leitungsstueck eines fremden (nicht neu gelegten) Netzes eintragen
-sub existing { my ($s, $net, $x1, $y1, $x2, $y2) = @_; my ($i1, $j1) = cell($x1, $y1); my ($i2, $j2) = cell($x2, $y2);
-  my $o = $i1 == $i2 ? 'v' : $j1 == $j2 ? 'h' : return; my ($di, $dj) = ($i2 <=> $i1, $j2 <=> $j1); my ($i, $j) = ($i1, $j1);
-  while (1) { my $c = $s->{occ}{ key($i, $j) } //= { net => $net }; $c->{net} = $net if $c->{net} ne $net; $c->{$o} = 1;
-    $c->{node} = 1 if $i == $i1 && $j == $j1 || $i == $i2 && $j == $j2; last if $i == $i2 && $j == $j2; $i += $di; $j += $dj } }
+sub key { return "$_[0],$_[1]" }
 
-# Weg von (si,sj) zu einer beliebigen Zelle in %$goal suchen
+# Einheiten -> Rasterzelle
+sub cell { return map { int(($_ + ($_ < 0 ? -GRID : GRID) / 2) / GRID) } @_[ 0, 1 ] }
+
+# Zellen von (i1,j1) bis (i2,j2) auf einer Geraden
+sub cells_between {
+  my ($i1, $j1, $i2, $j2) = @_;
+  my ($di, $dj) = ($i2 <=> $i1, $j2 <=> $j1);
+  return map { [ $i1 + $_ * $di, $j1 + $_ * $dj ] } 0 .. max(abs($i2 - $i1), abs($j2 - $j1));
+}
+
+# ---------------------------------------------------------------- Hindernisse (Koordinaten in Einheiten)
+sub block_rect {
+  my ($self, $x0, $y0, $x1, $y1) = @_;
+  my ($i0, $j0) = cell($x0, $y0);
+  my ($i1, $j1) = cell($x1, $y1);
+  for my $i ($i0 .. $i1) {
+    $self->{blocked}{ key($i, $_) } = 1 for $j0 .. $j1;
+  }
+  return;
+}
+
+# Anschluss: Stummel vom Koerper (px,py) zum Ende (ox,oy) sperren, das Ende gehoert dem Netz
+sub terminal {
+  my ($self, $net, $px, $py, $ox, $oy) = @_;
+  my @end = cell($ox, $oy);
+  $self->{blocked}{ key(@$_) } = 1 for cells_between(cell($px, $py), @end);
+  delete $self->{blocked}{ key(@end) };
+  $self->{terminal}{ key(@end) } = $net;
+  return;
+}
+
+# vorhandenes Leitungsstueck eines Netzes eintragen, das nicht neu gelegt wird
+sub existing {
+  my ($self, $net, $x1, $y1, $x2, $y2) = @_;
+  my @from = cell($x1, $y1);
+  my @to   = cell($x2, $y2);
+  my $orientation = orientation(@from, @to) or return;
+  $self->occupy($net, $orientation, @$_) for cells_between(@from, @to);
+  $self->{occupied}{ key(@$_) }{node} = 1 for \@from, \@to;
+  return;
+}
+
+# Buslinie: neben ihr keine parallelen Leitungen, sie saehen aus wie ein Teil des Busses
+sub bus_line {
+  my ($self, $net, $x1, $y1, $x2, $y2) = @_;
+  $self->existing($net, $x1, $y1, $x2, $y2);
+  my $vertical = $x1 == $x2;
+  my $keep_out = $self->{ $vertical ? 'no_v' : 'no_h' };
+  for my $cell (cells_between(cell($x1, $y1), cell($x2, $y2))) {
+    my ($i, $j) = @$cell;
+    for my $offset (map { (-$_, $_) } 1 .. BUS_MARGIN) {
+      $keep_out->{ $vertical ? key($i + $offset, $j) : key($i, $j + $offset) } = 1;
+    }
+  }
+  return;
+}
+
+sub orientation {
+  my ($i1, $j1, $i2, $j2) = @_;
+  return $i1 == $i2 ? 'v' : $j1 == $j2 ? 'h' : undef;
+}
+
+sub occupy {
+  my ($self, $net, $orientation, $i, $j) = @_;
+  my $cell = $self->{occupied}{ key($i, $j) } //= {};
+  $cell->{net} = $net;
+  $cell->{$orientation} = 1;
+  return;
+}
+
+# ---------------------------------------------------------------- Wegsuche
+# Weg von Zelle $start zu einer Zelle in %$goal -> [[i,j], ..] oder undef. $box = [i0, j0, i1, j1] begrenzt die Suche.
+# Zustand = Zelle und Laufrichtung; die Warteschlange hat je Kostenstufe ein Fach.
 sub search {
-  my ($s, $net, $si, $sj, $goal, $box) = @_;
-  my ($bi0, $bj0, $bi1, $bj1) = @$box;
-  my %best; my @q;   # Eimer-Warteschlange nach Kosten
-  my $push = sub { my ($c, @st) = @_; push @{ $q[$c] }, [@st] };
-  for my $d (0 .. 3) { $push->(0, $si, $sj, $d, undef) }
-  my %prev; my $found;
-  for (my $c = 0; $c <= $#q; $c++) {
-    next unless $q[$c];
-    while (my $e = shift @{ $q[$c] }) {
-      my ($i, $j, $d, $pk) = @$e; my $k = "$i,$j,$d";
-      next if defined $best{$k} && $best{$k} <= $c; $best{$k} = $c; $prev{$k} = $pk;
-      if ($goal->{"$i,$j"} && !($i == $si && $j == $sj)) { $found = $k; last }
-      my $here = $s->{occ}{"$i,$j"};
-      for my $nd (0 .. 3) {
-        next if ($nd ^ 1) == $d && defined $pk;               # nicht umkehren
-        my $turn = defined $pk && $nd != $d;
-        next if $turn && $here && $here->{net} ne $net;       # nie auf fremder Leitung abknicken
-        my ($ni, $nj) = ($i + $DIR[$nd][0], $j + $DIR[$nd][1]);
-        next if $ni < $bi0 || $ni > $bi1 || $nj < $bj0 || $nj > $bj1;
-        my $nk = "$ni,$nj";
-        next if $s->{blk}{$nk};
-        next if $nd >= 2 && $s->{nov}{$nk};               # neben einer Buslinie nicht senkrecht laufen
-        next if $nd < 2 && $s->{noh} && $s->{noh}{$nk};   # neben einer waagrechten Buslinie nicht waagrecht laufen
-        my $t = $s->{term}{$nk}; next if defined $t && $t ne $net;
-        my $o = $s->{occ}{$nk}; my $cost = 1 + ($turn ? 6 : 0);
-        if ($o && $o->{net} ne $net) {
-          next if $o->{node} || $o->{ ori($nd) } || $goal->{$nk};   # fremder Knoten oder gleiche Richtung: verboten
-          $cost += 3;                                               # Kreuzung: erlaubt, aber teurer
-        }
-        $push->($c + $cost, $ni, $nj, $nd, $k);
+  my ($self, $net, $start, $goal, $box) = @_;
+  my ($i0, $j0, $i1, $j1) = @$box;
+  my $start_key = key(@$start);
+  my @queue     = ([ map { [ @$start, $_, undef ] } 0 .. $#STEP ]);
+  my %previous;    # Zustand -> Vorgaenger; jeder Zustand wird zuerst mit seinen kleinsten Kosten erreicht
+  for (my $cost = 0; $cost <= $#queue; $cost++) {
+    while (my $state = shift @{ $queue[$cost] }) {
+      my ($i, $j, $direction, $from) = @$state;
+      my $here  = key($i, $j);
+      my $state_key = "$here,$direction";
+      next if exists $previous{$state_key};
+      $previous{$state_key} = $from;
+      return path_to($state_key, \%previous) if $goal->{$here} && $here ne $start_key;
+
+      my $foreign = $self->{occupied}{$here};
+      $foreign = undef if $foreign && $foreign->{net} eq $net;
+      for my $next (0 .. $#STEP) {
+        next if defined $from && $next == ($direction ^ 1);    # nicht umkehren
+        my $turn = defined $from && $next != $direction;
+        next if $turn && $foreign;                             # nie auf fremder Leitung abknicken
+        my ($ni, $nj) = ($i + $STEP[$next][0], $j + $STEP[$next][1]);
+        next if $ni < $i0 || $ni > $i1 || $nj < $j0 || $nj > $j1;
+        my $step = $self->step_cost($net, "$ni,$nj", $next < 2 ? 'h' : 'v', $goal) // next;
+        push @{ $queue[ $cost + $step + ($turn ? TURN_COST : 0) ] }, [ $ni, $nj, $next, $state_key ];
       }
     }
-    last if $found;
   }
-  return unless $found;
-  my @path; my $k = $found;
-  while (defined $k) { my ($i, $j, $d) = split /,/, $k; unshift @path, [$i, $j, $d]; $k = $prev{$k} }
+  return;
+}
+
+# Kosten, die Zelle $key in Richtung $orientation zu betreten; undef = verboten
+sub step_cost {
+  my ($self, $net, $key, $orientation, $goal) = @_;
+  return if $self->{blocked}{$key} || $self->{"no_$orientation"}{$key};
+  my $owner = $self->{terminal}{$key};
+  return if defined $owner && $owner ne $net;
+  my $other = $self->{occupied}{$key};
+  return 1 if !$other || $other->{net} eq $net;
+  return if $other->{node} || $other->{$orientation} || $goal->{$key};    # fremder Knoten oder gleiche Richtung
+  return 1 + CROSS_COST;
+}
+
+sub path_to {
+  my ($state, $previous) = @_;
+  my @path;
+  while (defined $state) {
+    my ($i, $j) = split /,/, $state;
+    unshift @path, [ $i, $j ];
+    $state = $previous->{$state};
+  }
   return \@path;
 }
 
-# Netz legen: @pins = ([x,y] der Stummel-Enden), erster = Startpunkt (Ausgang). Liefert Kanten-Liste oder undef.
-sub route_net {
-  my ($s, $net, $pins, $margin) = @_;
-  # ohne Vorgabe: erst im engen Rahmen (12 Raster) suchen, bei Misserfolg mit groesserem Rahmen (Umwege um Bloecke)
-  unless (defined $margin) { for my $mg (12, 60, 200) { my $r = $s->route_net($net, $pins, $mg); return $r if $r } return }
-  my @c = map { [ cell(@$_) ] } @$pins;
-  my @is = map { $_->[0] } @c; my @js = map { $_->[1] } @c;
-  my $box = [ (sort { $a <=> $b } @is)[0] - $margin, (sort { $a <=> $b } @js)[0] - $margin, (sort { $b <=> $a } @is)[0] + $margin, (sort { $b <=> $a } @js)[0] + $margin ];
-  my %tree = (key(@{ $c[0] }) => 1); my %edge;
-  my @rest = sort { abs($c[$a][0] - $c[0][0]) + abs($c[$a][1] - $c[0][1]) <=> abs($c[$b][0] - $c[0][0]) + abs($c[$b][1] - $c[0][1]) } 1 .. $#c;
-  for my $p (@rest) {
-    next if $tree{ key(@{ $c[$p] }) };
-    if ($ENV{LW_ROUTE_DEBUG} && $net =~ /$ENV{LW_ROUTE_DEBUG}/) { my ($pi, $pj) = @{ $c[$p] }; my ($ti, $tj) = @{ $c[0] };
-      print STDERR "DBG $net $pi,$pj -> $ti,$tj: ", join(' ', map { my $k = "$_,$pj"; my $o = $s->{occ}{$k};
-        "$_:" . ($s->{blk}{$k} ? 'B' : '') . (defined $s->{term}{$k} ? "T($s->{term}{$k})" : '') . ($o ? "O($o->{net}" . ($o->{node} ? ',n' : '') . join('', grep { $o->{$_} } qw(h v)) . ')' : '') . ($s->{noh} && $s->{noh}{$k} ? 'H' : '') } ($pi < $ti ? $pi .. $ti : $ti .. $pi)), "\n" }
-    my $path = $s->search($net, @{ $c[$p] }, \%tree, $box) or return;
-    for my $n (0 .. $#$path) { my ($i, $j) = @{ $path->[$n] }; $tree{"$i,$j"} = 1;
-      if ($n) { my ($pi, $pj) = @{ $path->[ $n - 1 ] }; my $e = join ',', sort { $a cmp $b } "$pi,$pj", "$i,$j"; $edge{$e} = 1 } }
+# ---------------------------------------------------------------- Netze legen
+# Netz legen: $pins = Pin-Enden [x,y] in Einheiten. Jeder Pin wird an den wachsenden Baum angeschlossen; der Baum
+# beginnt bei $seeds (Rasterzellen einer vorhandenen Leitung), sonst beim ersten Pin.
+# -> (Kanten [[i,j],[i,j]], Anschlusspunkte auf $seeds als Zellen) oder (), wenn kein Weg gefunden wurde.
+sub route {
+  my ($self, $net, $pins, $seeds) = @_;
+  my @cells = map { [ cell(@$_) ] } @$pins;
+  $seeds //= [ $cells[0] ];
+  return unless @cells && @$seeds;
+  for my $margin (@MARGINS) {
+    my @result = $self->route_within($net, \@cells, $seeds, $margin);
+    return @result if @result;
   }
-  # Belegung eintragen
-  my %deg; my %oris;
-  for my $e (keys %edge) { my ($a, $b) = split /,(?=-?\d+,-?\d+$)/, $e; my ($i1, $j1) = split /,/, $a; my ($i2, $j2) = split /,/, $b;
-    my $o = $i1 == $i2 ? 'v' : 'h'; for my $q ($a, $b) { $deg{$q}++; $oris{$q}{$o} = 1 } }
-  for my $q (keys %deg) { my $c = $s->{occ}{$q} //= { net => $net }; $c->{net} = $net; $c->{$_} = 1 for keys %{ $oris{$q} };
-    $c->{node} = 1 if $deg{$q} != 2 || keys %{ $oris{$q} } > 1 }
-  $s->{occ}{ key(@$_) }{node} = 1 for @c;
-  return [ map { [ map { [ split /,/ ] } split /,(?=-?\d+,-?\d+$)/ ] } keys %edge ];
+  return;
 }
 
-# Pins an eine schon gezeichnete Leitung desselben Netzes anschliessen ("wire anbinden"):
-# $seeds = Rasterzellen der vorhandenen Leitung (und Pin-Enden); jeder Pin wird an den naechsten Punkt des wachsenden
-# Baums gelegt. Liefert (Kanten, Anschlusspunkte auf der alten Leitung als Zellen) oder () wenn kein Weg gefunden wurde.
-sub route_tree {
-  my ($s, $net, $pins, $seeds, $margin) = @_;
-  unless (defined $margin) { for my $mg (12, 60, 200) { my @r = $s->route_tree($net, $pins, $seeds, $mg); return @r if @r } return }
-  my @c = map { [ cell(@$_) ] } @$pins; return unless @c && @$seeds;
-  my @all = (@c, @$seeds); my @is = sort { $a <=> $b } map { $_->[0] } @all; my @js = sort { $a <=> $b } map { $_->[1] } @all;
-  my $box = [ $is[0] - $margin, $js[0] - $margin, $is[-1] + $margin, $js[-1] + $margin ];
-  my %seed = map { (key(@$_) => 1) } @$seeds; my %tree = %seed; my (%edge, @joins);
-  my $dist = sub { my $p = shift; my $b = 1e9; for my $q (@$seeds) { my $d = abs($p->[0] - $q->[0]) + abs($p->[1] - $q->[1]); $b = $d if $d < $b } $b };
-  my %dd = map { ($_ => $dist->($c[$_])) } 0 .. $#c;
-  for my $p (sort { $dd{$a} <=> $dd{$b} } 0 .. $#c) {
-    next if $tree{ key(@{ $c[$p] }) };
-    my $path = $s->search($net, @{ $c[$p] }, \%tree, $box) or return;
-    my ($ei, $ej) = @{ $path->[-1] }; push @joins, [ $ei, $ej ] if $seed{"$ei,$ej"};
-    for my $n (0 .. $#$path) { my ($i, $j) = @{ $path->[$n] }; $tree{"$i,$j"} = 1;
-      if ($n) { my ($pi, $pj) = @{ $path->[ $n - 1 ] }; my $e = join ',', sort { $a cmp $b } "$pi,$pj", "$i,$j"; $edge{$e} = 1 } }
+sub route_within {
+  my ($self, $net, $cells, $seeds, $margin) = @_;
+  my @i   = map { $_->[0] } @$cells, @$seeds;
+  my @j   = map { $_->[1] } @$cells, @$seeds;
+  my $box = [ min(@i) - $margin, min(@j) - $margin, max(@i) + $margin, max(@j) + $margin ];
+  my %seed = map { key(@$_) => 1 } @$seeds;
+  my %tree = %seed;
+  my (%edges, @joins);
+  my @distance = map { distance($_, $seeds) } @$cells;
+  for my $cell (@$cells[ sort { $distance[$a] <=> $distance[$b] } 0 .. $#$cells ]) {
+    if ($tree{ key(@$cell) }) {
+      push @joins, $cell if $seed{ key(@$cell) };
+      next;
+    }
+    my $path = $self->search($net, $cell, \%tree, $box) or return;
+    push @joins, $path->[-1] if $seed{ key(@{ $path->[-1] }) };
+    $tree{ key(@$_) } = 1 for @$path;
+    $edges{ edge_key(@$path[ $_ - 1, $_ ]) } = 1 for 1 .. $#$path;
   }
-  my %deg; my %oris;
-  for my $e (keys %edge) { my ($a, $b) = split /,(?=-?\d+,-?\d+$)/, $e; my ($i1, $j1) = split /,/, $a; my ($i2, $j2) = split /,/, $b;
-    my $o = $i1 == $i2 ? 'v' : 'h'; for my $q ($a, $b) { $deg{$q}++; $oris{$q}{$o} = 1 } }
-  for my $q (keys %deg) { my $cc = $s->{occ}{$q} //= { net => $net }; $cc->{net} = $net; $cc->{$_} = 1 for keys %{ $oris{$q} };
-    $cc->{node} = 1 if $deg{$q} != 2 || keys %{ $oris{$q} } > 1 }
-  $s->{occ}{ key(@$_) }{node} = 1 for @c, @joins;
-  return ([ map { [ map { [ split /,/ ] } split /,(?=-?\d+,-?\d+$)/ ] } keys %edge ], \@joins);
+  my @edges = map { my @c = split /,/; [ [ @c[ 0, 1 ] ], [ @c[ 2, 3 ] ] ] } sort keys %edges;
+  $self->occupy_edges($net, \@edges);
+  $self->{occupied}{ key(@$_) }{node} = 1 for @$cells, @joins;
+  return (\@edges, \@joins);
 }
 
-# Kanten (Rasterzellen-Paare) zu Leitungsstuecken in Einheiten zusammenfassen; Knoten = Pin-Enden, Knicke, Abzweige
+sub distance {
+  my ($cell, $others) = @_;
+  return min(map { abs($cell->[0] - $_->[0]) + abs($cell->[1] - $_->[1]) } @$others);
+}
+
+sub edge_key { return join ',', sort map { key(@$_) } @_ }
+
+# Kanten als belegt eintragen; Enden, Abzweige und Knicke sind Knoten, die niemand kreuzen darf
+sub occupy_edges {
+  my ($self, $net, $edges) = @_;
+  my (%degree, %orientations);
+  for my $edge (@$edges) {
+    my $orientation = orientation(map { @$_ } @$edge);
+    for my $cell (@$edge) {
+      $self->occupy($net, $orientation, @$cell);
+      $degree{ key(@$cell) }++;
+      $orientations{ key(@$cell) }{$orientation} = 1;
+    }
+  }
+  for my $key (keys %degree) {
+    $self->{occupied}{$key}{node} = 1 if $degree{$key} != 2 || keys %{ $orientations{$key} } > 1;
+  }
+  return;
+}
+
+# Kanten zu Leitungsstuecken [x1,y1,x2,y2] in Einheiten zusammenfassen; geteilt wird an Pin-Enden, Knicken und Abzweigen
 sub segments {
   my ($edges, $pins) = @_;
-  my %adj; for my $e (@$edges) { my ($p, $q) = @$e; push @{ $adj{"@$p"} }, $q; push @{ $adj{"@$q"} }, $p }
-  my %pin = map { join(' ', cell(@$_)) => 1 } @$pins;
-  my $vertex = sub { my $k = shift; my @n = @{ $adj{$k} || [] }; return 1 if @n != 2 || $pin{$k}; my ($i, $j) = split ' ', $k;
-    my $h = grep { $_->[1] == $j } @n; return $h == 1 };   # Knick
-  my (%used, @seg);
-  for my $k (keys %adj) { next unless $vertex->($k); my ($i, $j) = split ' ', $k;
-    for my $n (@{ $adj{$k} }) { my $ek = join '|', sort ("$i $j", "@$n"); next if $used{$ek};
-      my ($ci, $cj) = ($i, $j); my ($ni, $nj) = @$n; my ($di, $dj) = ($ni - $ci, $nj - $cj);
-      while (1) { $used{ join '|', sort ("$ci $cj", "$ni $nj") } = 1; ($ci, $cj) = ($ni, $nj); last if $vertex->("$ci $cj");
-        ($ni, $nj) = ($ci + $di, $cj + $dj); last unless grep { $_->[0] == $ni && $_->[1] == $nj } @{ $adj{"$ci $cj"} } }
-      push @seg, [ map { $_ * $G } $i, $j, $ci, $cj ] } }
-  @seg = map { my ($x1, $y1, $x2, $y2) = @$_; ($x1 > $x2 || $y1 > $y2) ? [ $x2, $y2, $x1, $y1 ] : $_ } @seg;
-  return \@seg;
+  my %neighbours;
+  for my $edge (@$edges) {
+    my ($from, $to) = @$edge;
+    push @{ $neighbours{ key(@$from) } }, $to;
+    push @{ $neighbours{ key(@$to) } },   $from;
+  }
+  my %is_pin = map { key(cell(@$_)) => 1 } @$pins;
+  my (%used, @segments);
+  for my $start (sort grep { $is_pin{$_} || !is_straight($_, $neighbours{$_}) } keys %neighbours) {
+    my @from = split /,/, $start;
+    for my $next (@{ $neighbours{$start} }) {
+      next if $used{ edge_key(\@from, $next) };
+      my @step = ($next->[0] - $from[0], $next->[1] - $from[1]);
+      my @end  = @from;
+      do {
+        my @ahead = ($end[0] + $step[0], $end[1] + $step[1]);
+        $used{ edge_key(\@end, \@ahead) } = 1;
+        @end = @ahead;
+      } until $is_pin{ key(@end) } || !is_straight(key(@end), $neighbours{ key(@end) });
+      my @ends = $step[0] < 0 || $step[1] < 0 ? (@end, @from) : (@from, @end);
+      push @segments, [ map { $_ * GRID } @ends ];
+    }
+  }
+  return \@segments;
+}
+
+# laeuft die Leitung durch diese Zelle geradeaus?
+sub is_straight {
+  my ($key, $neighbours) = @_;
+  return 0 if @$neighbours != 2;
+  my (undef, $row) = split /,/, $key;
+  return 1 != grep { $_->[1] == $row } @$neighbours;
 }
 
 1;

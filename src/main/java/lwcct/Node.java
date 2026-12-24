@@ -51,7 +51,8 @@ public final class Node {
                 cur.parts.add(n);
                 pos = n.readPayload(s, pos + 2);
                 stack.add(n);
-                if (stack.size() > MAX_DEPTH) throw new CctFormatException("zu tief verschachtelt (ueber " + MAX_DEPTH + " Ebenen)", pos);
+                if (stack.size() > MAX_DEPTH)
+                    throw new CctFormatException("zu tief verschachtelt (ueber " + MAX_DEPTH + " Ebenen)", pos);
             } else if (c == ')') {
                 if (stack.size() == 1) throw new CctFormatException("')' ohne passende '('", pos);
                 stack.removeLast();
@@ -111,7 +112,9 @@ public final class Node {
 
     private void write(StringBuilder sb) {
         if (tag != '\0') sb.append('(').append(tag);
-        if (payload != null) sb.append(lead).append(Integer.toHexString(payload.length()).toUpperCase()).append(sep).append(payload);
+        if (payload != null) {
+            sb.append(lead).append(Integer.toHexString(payload.length()).toUpperCase()).append(sep).append(payload);
+        }
         for (Object p : parts) {
             if (p instanceof Node n) n.write(sb);
             else sb.append((String) p);

@@ -1,48 +1,147 @@
 #!/usr/bin/perl
 # lw-svg: Uebersichtsbild der obersten Ebene einer .cct als SVG (Bauteilkoerper, Pins, Leitungen, Busse, Namen)
-#   perl lw-svg.pl X.cct bild.svg [--png bild.png] [--width 2400] [--area x0,y0,x1,y1]
+#   perl lw-svg.pl <datei.cct> <bild.svg> [--png bild.png] [--width 2400] [--area x0,y0,x1,y1]
 # Keine Kopie von LogicWorks: Koerper = Rechteck um die inneren Pin-Enden, Leitungen = alle (= x1 y1 x2 y2)-Stuecke.
 # --png druckt das SVG mit Edge headless als Bildschirmfoto.
-use strict; use warnings; use FindBin; use lib $FindBin::Bin; use LWcct;
-my ($in, $out, %o) = (shift, shift); while (@ARGV) { my $a = shift; if ($a eq '--png') { $o{png} = shift } elsif ($a eq q{--width}) { $o{w} = shift } elsif ($a eq q{--area}) { $o{b} = [ split q{,}, shift ] } else { die "unbekannt: $a\n" } }
-die "perl lw-svg.pl X.cct bild.svg [--png bild.png]\n" unless $in && $out;
-my $m = LWcct::load($in); my $c = $m->{top};
-my (@seg, @bus, @box, @pin, @txt, @dot); my ($x0, $y0, $x1, $y1) = (1e9, 1e9, -1e9, -1e9);
-sub ext { for (my $i = 0; $i < @_; $i += 2) { $x0 = $_[$i] if $_[$i] < $x0; $x1 = $_[$i] if $_[$i] > $x1; $y0 = $_[$i + 1] if $_[$i + 1] < $y0; $y1 = $_[$i + 1] if $_[$i + 1] > $y1 } }
-my %D = ('R' => [1, 0], '0' => [1, 0], '1' => [0, 1], '2' => [-1, 0], '3' => [0, -1]);
-for my $id (@{ $c->{devorder} }) {
-  my $d = $c->{dev}{$id}; my $t = LWcct::type_of($m, $d) or next; my @p = @{ $t->{pins} }; next unless @p;
-  my $mir = $d->{flags} =~ /A/; my ($mn, $mx) = (1e9, -1e9); for (@p) { $mn = $_->{x} if $_->{x} < $mn; $mx = $_->{x} if $_->{x} > $mx }
-  my ($bx0, $by0, $bx1, $by1) = (1e9, 1e9, -1e9, -1e9);
-  for my $p (@p) { my $px = $p->{x}; my $v = $D{ $p->{dir} } // [1, 0];
-    if ($mir) { $px = ($t->{name} eq 'Breakout' ? 0x8C : LWcct::mirror_w($t)) - $px; $v = [ -$v->[0], $v->[1] ] }
-    my ($ax, $ay) = ($d->{x} + $px, $d->{y} + $p->{y}); my ($ex, $ey) = ($ax + $v->[0] * $p->{len}, $ay + $v->[1] * $p->{len});
-    if ($t->{name} eq 'Breakout' && $p->{name} eq 'Bus') { push @bus, [ $ax, $ay, $ex, $ey ] } else { push @pin, [ $ax, $ay, $ex, $ey ] }
-    ext($ax, $ay, $ex, $ey); next if $t->{name} eq 'Breakout';
-    $bx0 = $ax if $ax < $bx0; $bx1 = $ax if $ax > $bx1; $by0 = $ay if $ay < $by0; $by1 = $ay if $ay > $by1 }
-  next if $t->{name} eq 'Breakout';
-  $by0 -= 70; $by1 += 70; if ($bx1 - $bx0 < 140) { $bx0 -= 70; $bx1 += 70 }
-  push @box, [ $bx0, $by0, $bx1, $by1 ]; push @txt, [ $bx0, $by0 - 30, $d->{name} // $t->{name}, 1 ];
-  if ($bx1 - $bx0 >= 700 && $d->{name}) { push @txt, [ ($bx0 + $bx1) / 2, ($by0 + $by1) / 2, $t->{name}, 2 ] } }
-for my $n (@{ $c->{nets} }) { my $r = LWcct::raw($m, $n->{atnode});
-  while ($r =~ /\(=(?:\(G([0-9A-F]+)\))?(-?[0-9A-F]+) (-?[0-9A-F]+) (-?[0-9A-F]+) (-?[0-9A-F]+)\)/g) { my @v = map { LWcct::hx($_) } $2, $3, $4, $5; push @seg, [@v, $1 // '']; ext(@v) } }
-for my $b (@{ $c->{buses} }) { my $r = LWcct::raw($m, $b->{node});
-  while ($r =~ /\(=(?:\(G[0-9A-F]+\))?(-?[0-9A-F]+) (-?[0-9A-F]+) (-?[0-9A-F]+) (-?[0-9A-F]+)\)/g) { my @v = map { LWcct::hx($_) } $1, $2, $3, $4; push @bus, \@v; ext(@v) } }
-my $pad = 400; ($x0, $y0, $x1, $y1) = $o{b} ? @{ $o{b} } : ($x0 - $pad, $y0 - $pad, $x1 + $pad, $y1 + $pad); my ($W, $Hh) = ($x1 - $x0, $y1 - $y0);
-my $pw = $o{w} // 2400; my $ph = int($pw * $Hh / $W + 0.5);
-open my $h, '>:encoding(UTF-8)', $out or die "$out: $!\n";
-print $h qq{<svg xmlns="http://www.w3.org/2000/svg" width="$pw" height="$ph" viewBox="$x0 $y0 $W $Hh" style="background:#fff">\n};
-print $h qq{<g stroke="#d00" stroke-width="14" fill="none">\n}; printf $h qq{<line x1="%d" y1="%d" x2="%d" y2="%d"/>\n}, @$_[0 .. 3] for @seg; print $h "</g>\n";
-print $h qq{<g stroke="#06c" stroke-width="60" stroke-linecap="butt">\n}; printf $h qq{<line x1="%d" y1="%d" x2="%d" y2="%d"/>\n}, @$_ for @bus; print $h "</g>\n";
-print $h qq{<g stroke="#000" stroke-width="12">\n}; printf $h qq{<line x1="%d" y1="%d" x2="%d" y2="%d"/>\n}, @$_ for @pin; print $h "</g>\n";
-print $h qq{<g stroke="#000" stroke-width="16" fill="#f4f4f4">\n}; printf $h qq{<rect x="%d" y="%d" width="%d" height="%d"/>\n}, $_->[0], $_->[1], $_->[2] - $_->[0], $_->[3] - $_->[1] for @box; print $h "</g>\n";
-for (@txt) { my ($x, $y, $s, $k) = @$_; $s =~ s/&/&amp;/g; $s =~ s/</&lt;/g;
-  printf $h qq{<text x="%d" y="%d" font-family="Arial" font-size="%d" fill="%s"%s>%s</text>\n}, $x, $y, $k == 2 ? 260 : 150, $k == 2 ? '#555' : '#a0a', $k == 2 ? ' text-anchor="middle"' : '', $s }
-print $h "</svg>\n"; close $h; printf "%s: %d Bauteile, %d Leitungsstuecke, %d Busstuecke, Bereich %d..%d x %d..%d\n", $out, scalar @box, scalar @seg, scalar @bus, $x0, $x1, $y0, $y1;
-if ($o{png}) {
-  my ($edge) = grep { -e } ('C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Microsoft/Edge/Application/msedge.exe') or die "Edge nicht gefunden\n";
-  my $win = sub { my $f = shift; $f =~ s{\\}{/}g; $f = File::Spec->rel2abs($f) if $f !~ m{^[A-Za-z]:} && eval { require File::Spec; 1 }; $f =~ s{^/([a-zA-Z])/}{\U$1\E:/}; $f };
-  (my $url = "file:///" . $win->($out)) =~ s/ /%20/g; (my $png = $win->($o{png})) =~ s{/}{\\}g; unlink $png;
-  system($edge, '--headless', '--disable-gpu', '--hide-scrollbars', "--window-size=$pw,$ph", "--screenshot=$png", $url) == 0 or warn "Edge-Aufruf fehlgeschlagen\n";
-  for (1 .. 40) { last if -s $png; select(undef, undef, undef, 0.25) }   # Edge schreibt das Bild verzoegert
-  print -s $png ? "  $o{png}\n" : "  (kein Bild entstanden)\n" }
+use strict;
+use warnings;
+use FindBin;
+use lib $FindBin::Bin;
+use File::Spec ();
+use List::Util qw(first max min);
+use LWcct;
+
+use constant MARGIN => 400;
+
+my $usage  = 'perl lw-svg.pl <datei.cct> <bild.svg> [--png bild.png] [--width 2400] [--area x0,y0,x1,y1]';
+my %option = LWcct::options($usage, 2, 'png=s', 'width=i', 'area=s');
+my ($in, $out) = @ARGV;
+LWcct::refuse_overwrite($_, $in) for $out, $option{png} // ();
+my @area = split /,/, $option{area} // '';
+die "--area x0,y0,x1,y1 (vier ganze Zahlen)\n" if @area && (@area != 4 || grep { !/^-?\d+$/ } @area);
+my $width = $option{width} // 2400;
+die "--width: Zahl ab 1\n" if $width < 1;
+
+my $m = LWcct::load($in);
+my %drawing = (wires => [], buses => [], pins => [], bodies => [], labels => []);
+add_device($_) for LWcct::devices($m->{top});
+add_lines('wires', $_->{atnode}) for @{ $m->{top}{nets} };
+add_lines('buses', $_->{node})   for @{ $m->{top}{buses} };
+
+@area = surrounding_area() unless @area;
+my ($x0, $y0, $x1, $y1) = @area;
+die "--area: x0 < x1 und y0 < y1 noetig\n" unless $x0 < $x1 && $y0 < $y1;
+my $height = int($width * ($y1 - $y0) / ($x1 - $x0) + 0.5);
+write_svg();
+printf "%s: %d Bauteile, %d Leitungsstuecke, %d Busstuecke, Bereich %d..%d x %d..%d\n", $out,
+  (map { scalar @{ $drawing{$_} } } qw(bodies wires buses)), $x0, $x1, $y0, $y1;
+write_png($option{png}) if defined $option{png};
+
+# ---------------------------------------------------------------- Zeichnung sammeln
+sub add_device {
+  my ($device) = @_;
+  my $type = LWcct::type_of($m, $device) or return;
+  my @lines = map { [ LWcct::pin_line($type, $device, $_) ] } @{ $type->{pins} } or return;
+  if ($type->{name} eq 'Breakout') {
+    my ($bus, @signals) = @lines;
+    push @{ $drawing{buses} }, $bus;
+    push @{ $drawing{pins} },  @signals;
+    return;
+  }
+  push @{ $drawing{pins} }, @lines;
+  my @x    = map { $_->[0] } @lines;
+  my @y    = map { $_->[1] } @lines;
+  my @body = (min(@x), min(@y) - 70, max(@x), max(@y) + 70);
+  if ($body[2] - $body[0] < 140) {
+    $body[0] -= 70;
+    $body[2] += 70;
+  }
+  push @{ $drawing{bodies} }, \@body;
+  push @{ $drawing{labels} }, { x => $body[0], y => $body[1] - 30, text => $device->{name} // $type->{name} };
+  if ($body[2] - $body[0] >= 700 && $device->{name}) {
+    my ($x, $y) = (($body[0] + $body[2]) / 2, ($body[1] + $body[3]) / 2);
+    push @{ $drawing{labels} }, { x => $x, y => $y, text => $type->{name}, is_type => 1 };
+  }
+  return;
+}
+
+sub add_lines {
+  my ($layer, $node) = @_;
+  push @{ $drawing{$layer} }, map { [ @$_[ 0 .. 3 ] ] } LWcct::segments(LWcct::raw($m, $node));
+  return;
+}
+
+sub surrounding_area {
+  my @lines = map { @{ $drawing{$_} } } qw(wires buses pins) or die "$in: oberste Ebene ist leer\n";
+  my @x = map { @$_[ 0, 2 ] } @lines;
+  my @y = map { @$_[ 1, 3 ] } @lines;
+  return (min(@x) - MARGIN, min(@y) - MARGIN, max(@x) + MARGIN, max(@y) + MARGIN);
+}
+
+# ---------------------------------------------------------------- Dateien schreiben
+sub write_svg {
+  my $view = join ' ', $x0, $y0, $x1 - $x0, $y1 - $y0;
+  my $size = qq(width="$width" height="$height" viewBox="$view");
+  my $svg  = qq(<svg xmlns="http://www.w3.org/2000/svg" $size style="background:#fff">\n)
+    . group('stroke="#d00" stroke-width="14" fill="none"', map { line(@$_) } @{ $drawing{wires} })
+    . group('stroke="#06c" stroke-width="60" stroke-linecap="butt"', map { line(@$_) } @{ $drawing{buses} })
+    . group('stroke="#000" stroke-width="12"', map { line(@$_) } @{ $drawing{pins} })
+    . group('stroke="#000" stroke-width="16" fill="#f4f4f4"', map { rectangle(@$_) } @{ $drawing{bodies} })
+    . join('', map { label($_) } @{ $drawing{labels} })
+    . "</svg>\n";
+  utf8::encode($svg);    # Namen stehen als Latin-1 in der .cct
+  LWcct::write_file($out, $svg);
+  return;
+}
+
+sub group {
+  my ($style, @elements) = @_;
+  return join '', "<g $style>\n", @elements, "</g>\n";
+}
+
+sub line { return sprintf qq(<line x1="%d" y1="%d" x2="%d" y2="%d"/>\n), @_ }
+
+sub rectangle {
+  my ($left, $top, $right, $bottom) = @_;
+  return sprintf qq(<rect x="%d" y="%d" width="%d" height="%d"/>\n), $left, $top, $right - $left, $bottom - $top;
+}
+
+# Bauteilname ueber dem Koerper bzw. (is_type) Typname in seiner Mitte
+sub label {
+  my ($label) = @_;
+  my ($size, $style) = $label->{is_type} ? (260, 'fill="#555" text-anchor="middle"') : (150, 'fill="#a0a"');
+  return sprintf qq(<text x="%d" y="%d" font-family="Arial" font-size="%d" %s>%s</text>\n),
+    $label->{x}, $label->{y}, $size, $style, escape($label->{text});
+}
+
+# XML 1.0 verbietet Steuerzeichen auch in maskierter Form
+sub escape {
+  my ($text) = @_;
+  my %entity = ('&' => '&amp;', '<' => '&lt;');
+  return $text =~ s/([&<])/$entity{$1}/gr =~ s/[\x00-\x1F]/ /gr;
+}
+
+sub write_png {
+  my ($png) = @_;
+  my $edge = first { -e } map { "$_/Microsoft/Edge/Application/msedge.exe" } 'C:/Program Files (x86)', 'C:/Program Files';
+  die "Edge nicht gefunden\n" unless $edge;
+  unlink $png;
+  my $url = 'file:///' . windows_path($out) =~ s/%/%25/gr =~ s/ /%20/gr =~ s/#/%23/gr;
+  system($edge, '--headless', '--disable-gpu', '--hide-scrollbars', "--window-size=$width,$height",
+    '--screenshot=' . windows_path($png) =~ tr{/}{\\}r, $url) == 0 or warn "Edge-Aufruf fehlgeschlagen\n";
+  for (1 .. 40) {    # Edge schreibt das Bild verzoegert
+    last if -s $png;
+    select undef, undef, undef, 0.25;
+  }
+  die "kein Bild entstanden: $png\n" unless -s $png;
+  print "  $png\n";
+  return;
+}
+
+# absoluter Pfad mit Laufwerk (Git Bash: /c/.. -> C:/..)
+sub windows_path {
+  my ($file) = @_;
+  my $path = $file =~ tr{\\}{/}r;
+  $path = File::Spec->rel2abs($path) unless $path =~ /^[A-Za-z]:/;
+  return $path =~ s{^/([a-zA-Z])/}{\U$1\E:/}r;
+}

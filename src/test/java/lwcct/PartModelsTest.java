@@ -26,7 +26,8 @@ class PartModelsTest {
         for (String p : pins) {
             String[] s = p.split(":(?=[0-9]+i?$)");
             String code = s.length > 1 ? s[1] : "0";
-            l.add(new Cct.Pin(l.size() + 1, s[0], 0, 0, Integer.parseInt(code.replace("i", "")), Cct.Dir.RIGHT, 0x8C, code.endsWith("i")));
+            int io = Integer.parseInt(code.replace("i", ""));
+            l.add(new Cct.Pin(l.size() + 1, s[0], 0, 0, io, Cct.Dir.RIGHT, 0x8C, code.endsWith("i")));
         }
         return new Cct.Type("1 1", name, l, null);
     }
@@ -144,14 +145,16 @@ class PartModelsTest {
         // JK Flip Flop n.i. RS: $I S $I R $I K $I J $I C $E Q/ $E Q
         assertEquals("", check(typeIO("JK Flip Flop n.i. RS", "S J C K R", "Q Q/"), "",
                 "S R K J C : Q/ Q", "1 1 1 1 1 : 1 1", "1 0 1 1 1 : 0 1", "0 1 1 1 1 : 1 0", "1 0 1 1 1 : 0 1",
-                "0 0 1 1 ^ : 1 0", "0 0 1 1 ^ : 0 1", "0 0 1 0 ^ : 1 0", "0 0 0 1 ^ : 0 1", "0 0 0 0 ^ : 0 1", "0 0 1 0 ^ : 1 0"));
+                "0 0 1 1 ^ : 1 0", "0 0 1 1 ^ : 0 1", "0 0 1 0 ^ : 1 0", "0 0 0 1 ^ : 0 1", "0 0 0 0 ^ : 0 1",
+                "0 0 1 0 ^ : 1 0"));
     }
 
     @Test
     void registers() throws Exception {
         // Reg-4: $I [D3..D0] $I CLR $I CLK $E [Q3..Q0]
         String reg = "D0 D1 D2 D3 CLK CLR";
-        assertEquals("", check(typeIO("Reg-4", reg, "Q0 Q1 Q2 Q3"), "", "[D3..D0] CLR CLK : [Q3..Q0]",
+        assertEquals("", check(typeIO("Reg-4", reg, "Q0 Q1 Q2 Q3"), "",
+                "[D3..D0] CLR CLK : [Q3..Q0]",
                 "x 1 0 : 0", "5 0 0 : 0", "5 0 ^ : 5", "A 0 1 : 5", "A 0 ^ : A", "A 1 1 : 0"));
         assertEquals("", check(typeIO("Reg-4 inv CLR", "D0 D1 D2 D3 CLK CLR:0i", "Q0 Q1 Q2 Q3"), "", "[D3..D0] CLR CLK : [Q3..Q0]",
                 "x 0 0 : 0", "5 1 0 : 0", "5 1 ^ : 5", "A 1 ^ : A", "A 0 1 : 0"));
@@ -188,7 +191,8 @@ class PartModelsTest {
         assertEquals("", check(typeIO("Mux-4 wo/EN", "D0 D1 D2 D3 S0 S1", "Q"), "", "[S1..S0] [D3..D0] : Q",
                 "0 1 : 1", "0 E : 0", "1 2 : 1", "3 8 : 1", "3 7 : 0", "x 0 : x"));
         // Mux-4x2 T.S.: disabled gives Z
-        Cct.Type mx = type("Mux-4x2 T.S.", "1D0", "2D0", "1D1", "2D1", "1D2", "2D2", "1D3", "2D3", "S0", "S1", "EN:0i", "1Q:2", "2Q:2");
+        Cct.Type mx = type("Mux-4x2 T.S.", "1D0", "2D0", "1D1", "2D1", "1D2", "2D2", "1D3", "2D3", "S0", "S1", "EN:0i",
+                "1Q:2", "2Q:2");
         assertEquals("", check(mx, "", "[S1..S0] EN [1D3..1D0] [2D3..2D0] : 1Q 2Q",
                 "0 0 0 0 : 0 0", "0 1 F F : z z", "0 0 1 1 : 1 1", "1 0 2 D : 1 0", "3 0 8 7 : 1 0"));
         // Decoder-4: $I S1 $I S0 $I EN/ $E Q3 $E Q2 $E Q1 $E Q0
@@ -197,7 +201,9 @@ class PartModelsTest {
         // Buffer-4 T.S.: $I OE/ $I [D3..D0] $E [Q3..Q0]; Buffer-8 T.S. calls it EN (with inversion circle)
         assertEquals("", check(typeIO("Buffer-4 T.S.", "D0 D1 D2 D3 OE/", "Q0 Q1 Q2 Q3"), "", "OE/ [D3..D0] : [Q3..Q0]",
                 "1 0 : z", "0 0 : 0", "0 A : A", "x 5 : x"));
-        assertEquals("", check(type("TSBUF4", "PIN1", "PIN2", "PIN3", "PIN4", "PIN5:1", "PIN6:1", "PIN7:1", "PIN8:1", "PIN9"), "", "PIN9 PIN1 PIN2 PIN3 PIN4 : PIN5 PIN6 PIN7 PIN8", "1 1 0 1 0 : z z z z", "0 1 0 1 1 : 1 0 1 1"));
+        Cct.Type buffer = type("TSBUF4", "PIN1", "PIN2", "PIN3", "PIN4", "PIN5:1", "PIN6:1", "PIN7:1", "PIN8:1", "PIN9");
+        assertEquals("", check(buffer, "", "PIN9 PIN1 PIN2 PIN3 PIN4 : PIN5 PIN6 PIN7 PIN8",
+                "1 1 0 1 0 : z z z z", "0 1 0 1 1 : 1 0 1 1"));
     }
 
     @Test

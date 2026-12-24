@@ -22,171 +22,408 @@
 #       Mehrere Bits = hoechstwertiges zuerst. Bereich REF.D3..D0 wird in der geschriebenen Reihenfolge erweitert.
 #   simopt ARG ...                        zusaetzliche Optionen fuer lw-sim (z. B. --rom ...)
 #   einbinden DATEI.lwt                   Festlegungen und Schritte einer anderen Testdatei uebernehmen (ohne deren schaltung)
-#   gegenprobe                            Schaltung enthaelt absichtlich einen Fehler: der Test gilt als bestanden, wenn er ihn findet
+#   gegenprobe                            Schaltung enthaelt absichtlich einen Fehler: bestanden, wenn der Test ihn findet
 #   Schrittzeile:  NAME=WERT ... -> NAME=SOLL ...   [# Kommentar]     ("nichts" = keine Eingabe in diesem Schritt)
 # Werte: Hex wie an Tastatur/Anzeige (A1), binaer mit genau so vielen Stellen wie Bits (C=01, SP=011),
 #        0x.. / 0b.. erzwingen die Schreibweise. Soll zusaetzlich: Z = hochohmig, - = egal, binaer auch je Bit (0b1-0).
-use strict; use warnings; use FindBin; use lib $FindBin::Bin; use LWcct; use File::Basename; use File::Spec;
+use strict;
+use warnings;
+use FindBin;
+use lib $FindBin::Bin;
+use File::Basename qw(basename dirname);
+use File::Spec ();
+use List::Util qw(max min sum0);
+use LWcct;
 
-my (@files, $over, $quiet, $html, $range);
-while (@ARGV) { my $o = shift;
-  if    ($o eq '--circuit') { $over = shift }
-  elsif ($o eq '--schritte')  { $range = shift // ''; $range =~ /^\d+-\d+$/ or die "--schritte VON-BIS, z. B. --schritte 100-199\n" }
-  elsif ($o eq '--quiet')     { $quiet = 1 }
-  elsif ($o eq '--html')      { $html = shift }
-  elsif ($o =~ /^--/)         { die "Unbekannte Option $o\n" }
-  else                        { push @files, $o } }
-die "Aufruf: perl lw-test.pl <test.lwt> [...] [--circuit X.cct] [--quiet] [--html DATEI] [--schritte VON-BIS]\n" unless @files;
+use constant {
+  DEEPEST_INCLUDE => 5,
+  WIDEST_INPUT    => 30,    # Spaltenbreite der Eingaben in der Ausgabe
+};
+my %DIRECTIVE = (
+  schaltung  => \&read_circuit_line,
+  gegenprobe => sub { $_[0]{counter_check} = 1 },
+  schritt    => \&read_number,
+  abtasten   => \&read_number,
+  start      => \&read_number,
+  eingang    => \&read_input,
+  takt       => \&read_clock,
+  ausgang    => \&read_output,
+  simopt     => sub { my ($test, undef, @words) = @_; push @{ $test->{sim_options} }, @words },
+);
 
-my ($sum_ok, $sum_n, $bad_files, @html) = (0, 0, 0);
-for my $f (@files) {
-  my $r = eval { run_test($f) };
-  if (!$r) { print "FEHLER IN DER TESTDATEI $f: $@"; exit 2 }
-  $sum_ok += $r->[0]; $sum_n += $r->[1]; $bad_files++ if $r->[0] != $r->[1];
+my $usage  = 'perl lw-test.pl <test.lwt> [...] [--circuit X.cct] [--quiet] [--html DATEI] [--schritte VON-BIS]';
+my %option = LWcct::options($usage, [1], 'circuit=s', 'quiet', 'html=s', 'schritte=s');
+die "--schritte VON-BIS, z. B. --schritte 100-199\n" if defined $option{schritte} && $option{schritte} !~ /^\d+-\d+$/;
+LWcct::refuse_overwrite($option{html}, @ARGV, $option{circuit}) if defined $option{html};
+
+my ($right, $total, $failed_files, @html) = (0, 0, 0);
+for my $file (@ARGV) {
+  my $result = eval { run_test($file) };
+  if (!$result) {
+    print "FEHLER IN DER TESTDATEI $file: $@";
+    exit 2;
+  }
+  $right += $result->{right};
+  $total += $result->{total};
+  $failed_files++ if $result->{right} != $result->{total};
 }
-if (@files > 1) { printf "\nGESAMT: %d/%d Pruefungen richtig in %d Testdateien (Gegenprobe = 1 Pruefung)%s\n", $sum_ok, $sum_n, scalar(@files), $bad_files ? ", $bad_files mit Fehlern" : '' }
-if ($html) { open my $h, '>:raw', $html or die "Kann $html nicht schreiben\n"; print $h @html; close $h; print "HTML-Tabelle: $html\n" }
-exit($sum_ok == $sum_n ? 0 : 1);
+printf "\nGESAMT: %d/%d Pruefungen richtig in %d Testdateien (Gegenprobe = 1 Pruefung)%s\n",
+  $right, $total, scalar @ARGV, $failed_files ? ", $failed_files mit Fehlern" : '' if @ARGV > 1;
+if (defined $option{html}) {
+  LWcct::write_file($option{html}, join '', @html);
+  print "HTML-Tabelle: $option{html}\n";
+}
+exit($right == $total ? 0 : 1);
+
+# -> { right, total }: Zahl der richtigen und aller Pruefungen
+sub run_test {
+  my ($file) = @_;
+  my $test = read_test($file);
+  LWcct::refuse_overwrite($option{html}, $test->{circuit}) if defined $option{html};
+  my ($first, $last) = step_range($test);
+  my ($rows, $notes) = simulate($test, $last);
+  my $steps = $test->{steps};
+  printf "lw-test: %s  (Schaltung %s, %d Schritte%s)\n", basename($file), basename($test->{circuit}), scalar @$steps,
+    defined $option{schritte} ? ", geprueft $first bis $last" : '';
+  push @html, '<!-- lw-test ' . escape(basename($file)) . " -->\n",
+    "<tr><th>Nr.</th><th>Eingaben</th><th>Soll</th><th>Ist</th><th>OK</th><th>Kommentar</th></tr>\n";
+  my $width = min(WIDEST_INPUT, max(map { length $_->{text} } @$steps));
+  my $right = grep { report_step($test, $_, $rows->[$_], $width) } $first .. $last;
+  print "  Hinweis lw-sim: $_\n" for @$notes;
+  return report_result($test, $right, $last - $first + 1);
+}
+
+sub step_range {
+  my ($test) = @_;
+  my $final = $#{ $test->{steps} };
+  return (0, $final) unless defined $option{schritte};
+  my ($first, $last) = split /-/, $option{schritte};
+  die "--schritte $option{schritte}: erlaubt ist VON <= BIS <= $final (letzter Schritt dieser Datei)\n"
+    if $first > $last || $last > $final;
+  return ($first, $last);
+}
+
+# ---------------------------------------------------------------- Testdatei lesen
+# -> { circuit, schritt, abtasten, start, counter_check, clock, sim_options,
+#      inputs => [..], outputs => [..], steps => [{ line, text, set => [[Eingang, Wert]], expected => .., comment }] }
+sub read_test {
+  my ($file) = @_;
+  my $test = { schritt => 100, start => 0, inputs => [], outputs => [], steps => [], sim_options => [] };
+  for my $line (source_lines($file, 0)) {
+    local $_ = $line->{text};
+    next if /^\s*(?:#|$)/;
+    my $comment = s/\s+#\s(.*)$// ? $1 : '';
+    s/^\s+|\s+$//g;
+    next unless length;
+    my $where = 'Zeile ' . ($line->{file} eq $file ? '' : basename($line->{file}) . ':') . $line->{number};
+    my ($word, @rest) = split ' ';
+    if (my $read = $DIRECTIVE{ lc $word }) {
+      $read->($test, { %$line, where => $where, word => lc $word }, @rest);
+      next;
+    }
+    push @{ $test->{steps} }, read_step($test, $where, $_, $comment);
+  }
+  $test->{circuit} = File::Spec->rel2abs($option{circuit}) if defined $option{circuit};
+  complete_test($test);
+  return $test;
+}
+
+# Zeilen { file, number, text } einschliesslich eingebundener Dateien
+sub source_lines {
+  my ($file, $depth) = @_;
+  die "einbinden zu tief verschachtelt\n" if $depth > DEEPEST_INCLUDE;
+  die "$file kann nicht gelesen werden\n" unless -f $file && -r _;
+  my @lines;
+  my $number = 0;
+  for my $text (split /\r?\n/, LWcct::slurp($file)) {
+    $number++;
+    if ($text =~ /^\s*einbinden\s+(\S+)/) {
+      push @lines, source_lines(File::Spec->rel2abs($1, dirname($file)), $depth + 1);
+      next;
+    }
+    next if $depth && $text =~ /^\s*(?:schaltung|gegenprobe)\b/;    # die einbindende Datei bestimmt Schaltung und Art
+    push @lines, { file => $file, number => $number, text => $text };
+  }
+  return @lines;
+}
+
+sub read_circuit_line {
+  my ($test, $line, $path) = @_;
+  die "$line->{where}: schaltung DATEI.cct\n" unless defined $path;
+  $test->{circuit} = File::Spec->rel2abs($path, dirname($line->{file}));
+  return;
+}
+
+sub read_number {
+  my ($test, $line, $value) = @_;
+  $test->{ $line->{word} } = whole_number($value) ? $value : die "$line->{where}: Zahl erwartet\n";
+  return;
+}
+
+sub whole_number { return defined $_[0] && $_[0] =~ /^\d+$/ }
+
+sub read_input {
+  my ($test, $line, $name, $references, @words) = @_;
+  die "$line->{where}: eingang NAME REF\n" unless defined $references && length $references;
+  my $input = { name => $name, references => [ split /,/, $references ], rest => '0', offset => 0 };
+  while (defined(my $word = shift @words)) {
+    if    ($word eq 'ruhe') { $input->{rest} = shift @words // die "$line->{where}: ruhe WERT\n" }
+    elsif ($word eq 'puls') { $input->{pulse} = [ splice @words, 0, 2 ] }
+    elsif ($word eq 'ab') {
+      $input->{offset} = shift @words;
+      die "$line->{where}: ab T mit T = Zahl ab 0\n" unless whole_number($input->{offset});
+    }
+    else { die "$line->{where}: unbekannt '$word'\n" }
+  }
+  add_named($test->{inputs}, $input);
+  return;
+}
+
+sub read_clock {
+  my ($test, $line, $name, $reference, $rise, $fall) = @_;
+  die "$line->{where}: takt NAME REF HOCH TIEF\n" unless whole_number($rise) && whole_number($fall);
+  $test->{clock} = { name => $name, reference => $reference, rise => $rise, fall => $fall };
+  return;
+}
+
+sub read_output {
+  my ($test, $line, $name, $specs) = @_;
+  my @signals = map { expand_range($_) } split /,/, $specs // '';
+  die "$line->{where}: ausgang NAME SPEC\n" unless @signals;
+  add_named($test->{outputs}, { name => $name, signals => \@signals });
+  return;
+}
+
+# "REF.D3..D0" -> REF.D3, REF.D2, REF.D1, REF.D0
+sub expand_range {
+  my ($spec) = @_;
+  my ($prefix, $from, $to) = $spec =~ m{^(.+\.[A-Za-z/]*?)(\d+)\.\.[A-Za-z/]*?(\d+)$} or return $spec;
+  return map { "$prefix$_" } $from <= $to ? $from .. $to : reverse $to .. $from;
+}
+
+# eine zweite Festlegung mit gleichem Namen ersetzt die erste
+sub add_named {
+  my ($list, $item) = @_;
+  my ($old) = grep { $_->{name} eq $item->{name} } @$list;
+  if ($old) { %$old = %$item }
+  else      { push @$list, $item }
+  return;
+}
+
+sub named {
+  my ($list, $name) = @_;
+  my ($item) = grep { $_->{name} eq $name } @$list;
+  return $item;
+}
+
+sub read_step {
+  my ($test, $where, $text, $comment) = @_;
+  my ($inputs, $expected) = split /\s*->\s*/, $text, 2;
+  my @set    = pairs($where, 'Zuweisung NAME=WERT', grep { $_ ne 'nichts' } split ' ', $inputs // '');
+  my @expect = pairs($where, 'Erwartung NAME=WERT', split ' ', $expected // '');
+  for my $name (map { $_->[0] } @set) {
+    die "$where: Eingang '$name' ist nicht mit 'eingang' festgelegt\n" unless named($test->{inputs}, $name);
+  }
+  for my $name (map { $_->[0] } @expect) {
+    die "$where: Ausgang '$name' ist nicht mit 'ausgang' festgelegt\n" unless named($test->{outputs}, $name);
+  }
+  return { where => $where, text => $inputs, set => \@set, expected => \@expect, comment => $comment };
+}
+
+sub pairs {
+  my ($where, $kind, @tokens) = @_;
+  return map { /^([^=]+)=(.+)$/ ? [ $1, $2 ] : die "$where: '$_' ist keine $kind\n" } @tokens;
+}
+
+# Angaben pruefen und die Bitbreite der Eingaenge aus den Bauteiltypen ergaenzen
+sub complete_test {
+  my ($test) = @_;
+  my $circuit = $test->{circuit} // die "keine Zeile 'schaltung'\n";
+  die "Schaltung $circuit nicht gefunden\n" unless -f $circuit;
+  die "keine Schritte\n"                    unless @{ $test->{steps} };
+  my $length = $test->{schritt};
+  $test->{abtasten} //= $length - 5;
+  die "abtasten ($test->{abtasten}) muss kleiner als schritt ($length) sein\n" unless $test->{abtasten} < $length;
+
+  my $top = LWcct::load($circuit)->{top};
+  for my $input (@{ $test->{inputs} }) {
+    my $what = "Eingang $input->{name}";
+    $input->{widths} = [ map { source_width($top, $_, $what) } @{ $input->{references} } ];
+    $input->{width}  = sum0(@{ $input->{widths} });
+    $input->{rest}   = [ bits_of($input->{rest}, $input->{width}, "$what ruhe") ];
+    next unless $input->{pulse};
+    my ($from, $to) = @{ $input->{pulse} };
+    die "$what: puls VON BIS mit 0 <= VON < BIS <= $length\n"
+      unless whole_number($from) && whole_number($to) && $from < $to && $to <= $length;
+  }
+  if (my $clock = $test->{clock}) {
+    die "takt: 0 <= HOCH < TIEF <= $length\n" unless $clock->{rise} < $clock->{fall} && $clock->{fall} <= $length;
+    source_width($top, $clock->{reference}, 'Takt');
+  }
+  return;
+}
+
+sub source_width {
+  my ($top, $reference, $what) = @_;
+  my $device = LWcct::find_dev($top, $reference) or die "$what: Bauteil '$reference' nicht gefunden\n";
+  return $device->{tname} =~ /^Hex Keyboard/ ? 4 : 1;
+}
 
 # ---------------------------------------------------------------- Werte
-sub bits_of {                     # Text -> Liste von Bits (hoechstwertiges zuerst): 0, 1, Z, -
-  my ($s, $w, $what) = @_;
-  return ('-') x $w if $s =~ /^(-|x|X)$/;
-  return ('Z') x $w if $s =~ /^[zZ]$/;
-  my $bin;
-  if    ($s =~ /^0b([01zZxX-]+)$/)                       { $bin = $1 }
-  elsif ($s =~ /^[01zZ-]+$/ && length($s) == $w && $w > 1) { $bin = $s }
-  if (defined $bin) {
-    die "$what: $s hat " . length($bin) . " Bit, erwartet $w\n" if length($bin) > $w;
-    $bin = ('0' x ($w - length $bin)) . $bin;
-    return map { /[xX-]/ ? '-' : uc } split //, $bin }
-  my ($hx) = $s =~ /^(?:0x)?([0-9A-Fa-f]+)$/ or die "$what: Wert '$s' nicht lesbar\n";
-  my $v = hex $hx; die "$what: $s passt nicht in $w Bit\n" if $v >= 2**$w;
-  return map { ($v >> ($w - 1 - $_)) & 1 } 0 .. $w - 1;
+# Text -> Liste von Bits (hoechstwertiges zuerst): 0, 1, Z, - (egal)
+sub bits_of {
+  my ($text, $width, $what) = @_;
+  return ('-') x $width if $text =~ /^[-xX]$/;
+  return ('Z') x $width if $text =~ /^[zZ]$/;
+  my ($binary) = $text =~ /^0b([01zZxX-]+)$/;
+  $binary //= $text if $width > 1 && length $text == $width && $text =~ /^[01zZ-]+$/;
+  if (defined $binary) {
+    die "$what: $text hat " . length($binary) . " Bit, erwartet $width\n" if length $binary > $width;
+    return ((0) x ($width - length $binary), map { /[xX-]/ ? '-' : uc } split //, $binary);
+  }
+  my ($digits) = $text =~ /^(?:0x)?([0-9A-Fa-f]+)$/ or die "$what: Wert '$text' nicht lesbar\n";
+  my $value = hex $digits;
+  die "$what: $text passt nicht in $width Bit\n" if $value >= 2**$width;
+  return map { $value >> $_ & 1 } reverse 0 .. $width - 1;
 }
-sub show {                        # Bits -> Anzeige: < 4 Bit binaer, sonst hex; Z, -, X sichtbar lassen
-  my @b = @_;
-  return 'Z' if !grep { $_ ne 'Z' } @b;
-  return '-' if !grep { $_ ne '-' } @b;
-  if (grep { !/^[01]$/ } @b) { return join '', @b }
-  return join '', @b if @b < 4;
-  my $v = 0; $v = $v * 2 + $_ for @b; my $d = int((@b + 3) / 4); sprintf "%0${d}X", $v;
+
+# Bits -> Anzeige: unter 4 Bit binaer, sonst hex; Z, - und X bleiben sichtbar
+sub show_bits {
+  my @bits = @_;
+  for my $symbol ('Z', '-') {
+    return $symbol unless grep { $_ ne $symbol } @bits;
+  }
+  return join '', @bits if @bits < 4 || grep { !/^[01]$/ } @bits;
+  return sprintf '%0*X', int((@bits + 3) / 4), number_of(@bits);
 }
-sub esc { my $s = shift; $s =~ s/&/&amp;/g; $s =~ s/</&lt;/g; $s =~ s/>/&gt;/g; $s }
 
-# ---------------------------------------------------------------- Test ausfuehren
-sub run_test {
-  my $file = shift;
-  my @src;                                                    # [Datei, Zeilennr., Text] inkl. eingebundener Dateien
-  my $read; $read = sub { my ($f, $depth, $inc) = @_; die "einbinden zu tief verschachtelt\n" if $depth > 5;
-    open my $fh, '<:raw', $f or die "$f kann nicht gelesen werden\n"; my $n = 0;
-    while (my $l = <$fh>) { $n++; $l =~ s/\r?\n$//;
-      if ($l =~ /^\s*einbinden\s+(\S+)/) { $read->(File::Spec->rel2abs($1, dirname($f)), $depth + 1, 1); next }
-      next if $inc && $l =~ /^\s*(schaltung|gegenprobe)\b/;   # die einbindende Datei bestimmt Schaltung und Art
-      push @src, [ $f, $n, $l ] } close $fh };
-  $read->($file, 0, 0);
-  my %t = (schritt => 100, start => 0); my (%in, @inorder, %out, @outorder, @steps, @simopt, $clk);
-  for my $sl (@src) { my ($sf, $ln, $l) = @$sl; my $dir = dirname($sf); $ln = basename($sf) . ":$ln" if $sf ne $file;
-    next if $l =~ /^\s*(#|$)/;
-    my $com = $l =~ s/\s+#\s(.*)$// ? $1 : ''; $l =~ s/^\s+|\s+$//g; next unless length $l;
-    my @w = split ' ', $l; my $k = lc $w[0];
-    if    ($k eq 'schaltung') { $t{cct} = File::Spec->rel2abs($w[1], $dir) }
-    elsif ($k eq 'gegenprobe') { $t{gegen} = 1 }
-    elsif ($k =~ /^(schritt|abtasten|start)$/) { $w[1] =~ /^\d+$/ or die "Zeile $ln: Zahl erwartet\n"; $t{$k} = $w[1] }
-    elsif ($k eq 'eingang') { my %e = (name => $w[1], refs => [ split /,/, $w[2] // '' ], ruhe => 0, ab => 0);
-      @{ $e{refs} } or die "Zeile $ln: eingang NAME REF\n";
-      for (my $i = 3; $i < @w; $i++) {
-        if    ($w[$i] eq 'ruhe') { $e{ruhe_s} = $w[++$i] }
-        elsif ($w[$i] eq 'puls') { $e{puls} = [ $w[$i + 1], $w[$i + 2] ]; $i += 2 }
-        elsif ($w[$i] eq 'ab')   { $e{ab} = $w[++$i] }
-        else { die "Zeile $ln: unbekannt '$w[$i]'\n" } }
-      $in{ $e{name} } = \%e; push @inorder, $e{name} }
-    elsif ($k eq 'takt') { @w >= 5 or die "Zeile $ln: takt NAME REF HOCH TIEF\n"; $clk = { name => $w[1], ref => $w[2], hoch => $w[3], tief => $w[4] } }
-    elsif ($k eq 'ausgang') { my @spec;
-      for my $s (split /,/, $w[2] // '') {
-        if ($s =~ /^(.+)\.([A-Za-z\/]*?)(\d+)\.\.([A-Za-z\/]*?)(\d+)$/) { my ($p, $n, $a, $b) = ($1, $2, $3, $5);
-          push @spec, map { "$p.$n$_" } ($a <= $b ? ($a .. $b) : reverse($b .. $a)) }
-        else { push @spec, $s } }
-      @spec or die "Zeile $ln: ausgang NAME SPEC\n";
-      $out{ $w[1] } = { name => $w[1], spec => \@spec }; push @outorder, $w[1] }
-    elsif ($k eq 'simopt') { push @simopt, @w[1 .. $#w] }
-    else { my ($lhs, $rhs) = split /\s*->\s*/, $l, 2; my (@a, @e);
-      for my $tok (split ' ', $lhs // '') { next if $tok eq 'nichts';
-        my ($n, $v) = $tok =~ /^([^=]+)=(.+)$/ or die "Zeile $ln: '$tok' ist keine Zuweisung NAME=WERT\n";
-        $in{$n} or die "Zeile $ln: Eingang '$n' ist nicht mit 'eingang' festgelegt\n"; push @a, [ $n, $v ] }
-      for my $tok (split ' ', $rhs // '') {
-        my ($n, $v) = $tok =~ /^([^=]+)=(.+)$/ or die "Zeile $ln: '$tok' ist keine Erwartung NAME=WERT\n";
-        $out{$n} or die "Zeile $ln: Ausgang '$n' ist nicht mit 'ausgang' festgelegt\n"; push @e, [ $n, $v ] }
-      push @steps, { ln => $ln, text => $lhs, set => \@a, exp => \@e, com => $com } } }
-  $t{cct} = File::Spec->rel2abs($over) if $over;
-  $t{cct} or die "keine Zeile 'schaltung'\n"; -f $t{cct} or die "Schaltung $t{cct} nicht gefunden\n";
-  @steps or die "keine Schritte\n";
-  my ($S, $A0) = ($t{schritt}, $t{abtasten} // $t{schritt} - 5);
-  die "abtasten ($A0) muss kleiner als schritt ($S) sein\n" unless $A0 < $S;
+sub number_of {
+  my @bits  = @_;
+  my $value = 0;
+  $value = 2 * $value + $_ for @bits;
+  return $value;
+}
 
-  # Bitbreite der Eingaenge aus den Bauteiltypen
-  my $m = LWcct::load($t{cct}); my ($top) = grep { $_->{owner} eq 'top' } @{ $m->{circuits} };
-  for my $e (values %in) { $e->{w} = [];
-    for my $r (@{ $e->{refs} }) { my $d = LWcct::find_dev($top, $r) or die "Eingang $e->{name}: Bauteil '$r' nicht gefunden\n";
-      push @{ $e->{w} }, ($d->{tname} =~ /^Hex Keyboard/ ? 4 : 1) }
-    my $w = 0; $w += $_ for @{ $e->{w} }; $e->{width} = $w;
-    $e->{ruhe} = [ bits_of($e->{ruhe_s} // '0', $w, "Eingang $e->{name} ruhe") ];
-    if ($e->{puls}) { my ($a, $b) = @{ $e->{puls} }; die "Eingang $e->{name}: puls VON BIS mit 0 <= VON < BIS <= $S\n" unless $a =~ /^\d+$/ && $b =~ /^\d+$/ && $a < $b && $b <= $S } }
-  if ($clk) { die "takt: 0 <= HOCH < TIEF <= $S\n" unless $clk->{hoch} < $clk->{tief} && $clk->{tief} <= $S; LWcct::find_dev($top, $clk->{ref}) or die "Takt: Bauteil '$clk->{ref}' nicht gefunden\n" }
+# ---------------------------------------------------------------- Simulation
+# -> (Zeilen mit Werten der Ausgaenge je Schritt 0 .. $last, Hinweise von lw-sim)
+sub simulate {
+  my ($test, $last) = @_;
+  my ($start, $length) = @$test{qw(start schritt)};
+  my $schedule = schedule($test);
+  my @command  = (
+    $^X, "$FindBin::Bin/lw-sim.pl", $test->{circuit},
+    '--time',   $start + ($last + 1) * $length,
+    '--sample', $start + $test->{abtasten} . ",$length",
+    '--watch',  join(',', map { @{ $_->{signals} } } @{ $test->{outputs} }),
+    @{ $test->{sim_options} },
+  );
+  for my $reference (sort keys %$schedule) {
+    my $values = $schedule->{$reference};
+    push @command, '--set', "$reference=" . join ',', map { "$values->{$_}\@$_" } sort { $a <=> $b } keys %$values;
+  }
+  open my $sim, '-|', @command or die "lw-sim startet nicht\n";
+  my @lines = map { s/\r?\n\z//r } <$sim>;
+  close $sim;
+  die 'lw-sim meldet einen Fehler (Exit ' . ($? >> 8) . ")\n" if $?;
 
-  # Zeitplaene je Bauteil: Bits -> Ziffer je REF
-  my %ev;                                                     # ref -> { t => wert }
-  my $put = sub { my ($e, $bits, $t) = @_; my $i = 0;
-    for my $k (0 .. $#{ $e->{refs} }) { my $w = $e->{w}[$k]; my @b = @{$bits}[ $i .. $i + $w - 1 ]; $i += $w;
-      my $v = (grep { $_ eq 'Z' } @b) ? 'Z' : do { my $x = 0; $x = $x * 2 + $_ for @b; sprintf "%X", $x };
-      $ev{ $e->{refs}[$k] }{$t} = $v } };
-  $put->($in{$_}, $in{$_}{ruhe}, 0) for @inorder;
-  if ($clk) { $ev{ $clk->{ref} }{0} = 0 }
-  for my $k (0 .. $#steps) { my $T0 = $t{start} + $k * $S; my $st = $steps[$k];
-    for my $a (@{ $st->{set} }) { my ($n, $v) = @$a; my $e = $in{$n};
-      my @b = bits_of($v, $e->{width}, "Zeile $st->{ln}, Eingang $n"); die "Zeile $st->{ln}: Eingang $n braucht 0/1 oder Z\n" if grep { $_ eq '-' } @b;
-      if ($e->{puls}) { $put->($e, \@b, $T0 + $e->{puls}[0]); $put->($e, $e->{ruhe}, $T0 + $e->{puls}[1]) }
-      else { $put->($e, \@b, $T0 + $e->{ab}) } }
-    if ($clk) { $ev{ $clk->{ref} }{ $T0 + $clk->{hoch} } = 1; $ev{ $clk->{ref} }{ $T0 + $clk->{tief} } = 0 } }
+  my (@rows, @notes, $in_table);
+  for my $line (@lines) {
+    if ($line =~ /^\s+t\s/) {
+      $in_table = 1;
+      next;
+    }
+    if ($in_table && $line =~ /^\s*\d+\s+(.*)$/) {
+      push @rows, [ split ' ', $1 ];
+      next;
+    }
+    $in_table = 0;
+    push @notes, $line if $line =~ /\S/;
+  }
+  die 'lw-sim lieferte ' . @rows . ' Zeilen statt ' . ($last + 1) . "\n" unless @rows > $last;
+  return (\@rows, \@notes);
+}
 
-  my @watch = map { @{ $out{$_}{spec} } } @outorder;
-  my ($von, $bis) = $range ? split(/-/, $range) : (0, $#steps);
-  die "--schritte $range: erlaubt ist VON <= BIS <= $#steps (letzter Schritt dieser Datei)\n" if $von > $bis || $bis > $#steps;
-  my $n = $bis - $von + 1;
-  my $Tend = $t{start} + ($bis + 1) * $S;
-  my @args = ("$FindBin::Bin/lw-sim.pl", $t{cct}, '--time', $Tend, '--sample', ($t{start} + $A0) . ",$S", '--watch', join(',', @watch), @simopt);
-  for my $r (sort keys %ev) { push @args, '--set', "$r=" . join(',', map { "$ev{$r}{$_}\@$_" } sort { $a <=> $b } keys %{ $ev{$r} }) }
-  open my $p, '-|', $^X, @args or die "lw-sim startet nicht\n"; my @lines = <$p>; close $p;
-  die "lw-sim meldet einen Fehler (Exit " . ($? >> 8) . ")\n" if $?;
-  my (@rows, @notes, $inrows);
-  for (@lines) { s/\r?\n$//;
-    if (/^\s+t\s/) { $inrows = 1; next }
-    if ($inrows && /^\s*(\d+)\s+(.*)$/) { push @rows, [ split ' ', $2 ]; next }
-    $inrows = 0; push @notes, $_ if /\S/ }
-  die "lw-sim lieferte " . scalar(@rows) . " Zeilen statt " . ($bis + 1) . "\n" unless @rows > $bis;
+# Zeitplan je Bauteil: { REF => { Zeit => Wert } }
+sub schedule {
+  my ($test) = @_;
+  my ($length, $clock) = @$test{qw(schritt clock)};
+  my %schedule;
+  set_input(\%schedule, $_, $_->{rest}, 0) for @{ $test->{inputs} };
+  $schedule{ $clock->{reference} }{0} = 0 if $clock;
+  my $time = $test->{start};
+  for my $step (@{ $test->{steps} }) {
+    for my $assignment (@{ $step->{set} }) {
+      my ($name, $value) = @$assignment;
+      my $input = named($test->{inputs}, $name);
+      my @bits  = bits_of($value, $input->{width}, "$step->{where}, Eingang $name");
+      die "$step->{where}: Eingang $name braucht 0/1 oder Z\n" if grep { $_ eq '-' } @bits;
+      if ($input->{pulse}) {
+        my ($from, $to) = @{ $input->{pulse} };
+        set_input(\%schedule, $input, \@bits, $time + $from);
+        set_input(\%schedule, $input, $input->{rest}, $time + $to);
+        next;
+      }
+      set_input(\%schedule, $input, \@bits, $time + $input->{offset});
+    }
+    if ($clock) {
+      $schedule{ $clock->{reference} }{ $time + $clock->{rise} } = 1;
+      $schedule{ $clock->{reference} }{ $time + $clock->{fall} } = 0;
+    }
+    $time += $length;
+  }
+  return \%schedule;
+}
 
-  # vergleichen
-  printf "lw-test: %s  (Schaltung %s, %d Schritte%s)\n", basename($file), basename($t{cct}), scalar @steps, $range ? ", geprueft $von bis $bis" : '';
-  my $ok = 0; my $wtxt = 0; $wtxt = length($_->{text}) > $wtxt ? length($_->{text}) : $wtxt for @steps; $wtxt = 30 if $wtxt > 30;
-  push @html, "<!-- lw-test " . esc(basename($file)) . " -->\n<tr><th>Nr.</th><th>Eingaben</th><th>Soll</th><th>Ist</th><th>OK</th><th>Kommentar</th></tr>\n";
-  for my $k ($von .. $bis) { my $st = $steps[$k]; my @act = @{ $rows[$k] }; my %ist; my $i = 0;
-    for my $n (@outorder) { my $w = @{ $out{$n}{spec} }; $ist{$n} = [ @act[ $i .. $i + $w - 1 ] ]; $i += $w }
-    my @diff;
-    for my $x (@{ $st->{exp} }) { my ($n, $v) = @$x; my @s = bits_of($v, scalar @{ $out{$n}{spec} }, "Zeile $st->{ln}, Ausgang $n");
-      my @a = @{ $ist{$n} }; my $bad = grep { $s[$_] ne '-' && $s[$_] ne $a[$_] } 0 .. $#s;
-      push @diff, "$n soll $v" if $bad }
-    my $good = !@diff; $ok++ if $good;
-    my $isttxt = join ' ', map { "$_=" . show(@{ $ist{$_} }) } @outorder;
-    my $solltxt = join ' ', map { "$_->[0]=$_->[1]" } @{ $st->{exp} };
-    printf "  %3d  %-${wtxt}s  %-34s %s\n", $k, $st->{text} eq '' ? 'nichts' : $st->{text}, $isttxt, $good ? 'ok' : 'FEHLER: ' . join(', ', @diff)
-      if !$quiet || !$good;
-    push @html, sprintf "<tr><td>%d</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td class=\"l\">%s</td></tr>\n", $k, esc($st->{text} || 'nichts'), esc($solltxt), esc($isttxt), $good ? '✓' : '✗', esc($st->{com}) }
-  print "  Hinweis lw-sim: $_\n" for @notes;
-  if ($t{gegen}) {                # Gegenprobe: Schaltung mit eingebautem Fehler, der Test MUSS ihn finden
-    my $found = $ok < $n;
-    printf "ERGEBNIS GEGENPROBE: %s (%d von %d Schritten weichen ab)%s\n", $found ? 'Fehler erkannt, Test ist wirksam' : 'Fehler NICHT erkannt',
-      $n - $ok, $n, $found ? '' : '  <<< TEST ZU SCHWACH';
-    return $found ? [ 1, 1 ] : [ 0, 1 ] }
-  printf "ERGEBNIS: %d/%d Schritte richtig%s\n", $ok, $n, $ok == $n ? '' : '  <<< FEHLER';
-  [ $ok, $n ];
+# Bits eines Eingangs auf seine Bauteile verteilen: je Bauteil eine Hexziffer oder Z
+sub set_input {
+  my ($schedule, $input, $bits, $time) = @_;
+  my @rest = @$bits;
+  for my $i (0 .. $#{ $input->{references} }) {
+    my @digit = splice @rest, 0, $input->{widths}[$i];
+    $schedule->{ $input->{references}[$i] }{$time} = (grep { $_ eq 'Z' } @digit) ? 'Z' : sprintf '%X', number_of(@digit);
+  }
+  return;
+}
+
+# ---------------------------------------------------------------- Vergleich und Ausgabe
+# Schritt vergleichen und ausgeben -> richtig?
+sub report_step {
+  my ($test, $number, $row, $width) = @_;
+  my $step   = $test->{steps}[$number];
+  my @values = @$row;
+  my %actual = map { $_->{name} => [ splice @values, 0, scalar @{ $_->{signals} } ] } @{ $test->{outputs} };
+  my @wrong;
+  for my $expectation (@{ $step->{expected} }) {
+    my ($name, $value) = @$expectation;
+    my @is     = @{ $actual{$name} };
+    my @should = bits_of($value, scalar @is, "$step->{where}, Ausgang $name");
+    push @wrong, "$name soll $value" if grep { $should[$_] ne '-' && $should[$_] ne $is[$_] } 0 .. $#should;
+  }
+  my $inputs = length $step->{text} ? $step->{text} : 'nichts';
+  my $is     = join ' ', map { "$_->{name}=" . show_bits(@{ $actual{ $_->{name} } }) } @{ $test->{outputs} };
+  my $should = join ' ', map { "$_->[0]=$_->[1]" } @{ $step->{expected} };
+  printf "  %3d  %-${width}s  %-34s %s\n", $number, $inputs, $is, @wrong ? 'FEHLER: ' . join(', ', @wrong) : 'ok'
+    if @wrong || !$option{quiet};
+  push @html, sprintf "<tr><td>%d</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td class=\"l\">%s</td></tr>\n",
+    $number, (map { escape($_) } $inputs, $should, $is), @wrong ? '✗' : '✓', escape($step->{comment});
+  return !@wrong;
+}
+
+sub report_result {
+  my ($test, $right, $total) = @_;
+  if ($test->{counter_check}) {    # Schaltung mit eingebautem Fehler: der Test MUSS ihn finden
+    my $found = $right < $total;
+    printf "ERGEBNIS GEGENPROBE: %s (%d von %d Schritten weichen ab)%s\n",
+      $found ? 'Fehler erkannt, Test ist wirksam' : 'Fehler NICHT erkannt',
+      $total - $right, $total, $found ? '' : '  <<< TEST ZU SCHWACH';
+    return { right => $found ? 1 : 0, total => 1 };
+  }
+  printf "ERGEBNIS: %d/%d Schritte richtig%s\n", $right, $total, $right == $total ? '' : '  <<< FEHLER';
+  return { right => $right, total => $total };
+}
+
+sub escape {
+  my ($text) = @_;
+  my %entity = ('&' => '&amp;', '<' => '&lt;', '>' => '&gt;');
+  return $text =~ s/([&<>])/$entity{$1}/gr;
 }

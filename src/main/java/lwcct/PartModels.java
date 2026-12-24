@@ -191,7 +191,8 @@ final class PartModels {
         if (has("CLR")) {
             boolean inv = t.name().contains("inv CLR");
             sb.append(inv ? " or negedge " : " or posedge ").append(id("CLR")).append(")\n    if (")
-                    .append(inv ? "!" : "").append(id("CLR")).append(") state <= 0;\n    else state <= ").append(cat(d)).append(";\n");
+                    .append(inv ? "!" : "").append(id("CLR")).append(") state <= 0;\n")
+                    .append("    else state <= ").append(cat(d)).append(";\n");
         } else sb.append(")\n    state <= ").append(cat(d)).append(";\n");
         return sb.append("  assign ").append(cat(q)).append(" = state;\n").toString();
     }
@@ -232,7 +233,9 @@ final class PartModels {
         if (d.isEmpty() || s.isEmpty() || q == null) return null;
         String vector = "_d" + k;   // a vector select needs a named vector in Verilog-2001
         String sel = vector + "[" + cat(s) + "]";
-        return "  wire [" + (d.size() - 1) + ":0] " + vector + " = " + cat(d) + ";\n  assign " + q + " = " + (has("EN") ? "(" + active("EN") + ") ? " + sel + " : " + off : sel) + ";\n";
+        String value = has("EN") ? "(" + active("EN") + ") ? " + sel + " : " + off : sel;
+        return "  wire [" + (d.size() - 1) + ":0] " + vector + " = " + cat(d) + ";\n"
+                + "  assign " + q + " = " + value + ";\n";
     }
 
     private String muxSections() {
@@ -311,7 +314,8 @@ final class PartModels {
         if (blob == null || in.size() > MAX_ADDRESS_BITS) return null;
         int words = 1 << in.size(), maskLength = Math.max(1, words / 8);
         if (blob.length() < 8 + 2L * maskLength * out.size()) return null;
-        StringBuilder sb = new StringBuilder("  reg [" + (out.size() - 1) + ":0] rom [0:" + (words - 1) + "];\n  initial begin\n");
+        StringBuilder sb = new StringBuilder("  reg [" + (out.size() - 1) + ":0] rom [0:" + (words - 1)
+                + "];\n  initial begin\n");
         for (int a = 0; a < words; a++) {
             StringBuilder bits = new StringBuilder();
             for (int j = out.size() - 1; j >= 0; j--) {
@@ -320,7 +324,8 @@ final class PartModels {
             }
             sb.append("    rom[").append(a).append("] = ").append(out.size()).append("'b").append(bits).append(";\n");
         }
-        return sb.append("  end\n  assign ").append(cat(out.reversed())).append(" = rom[").append(cat(in)).append("];\n").toString();
+        return sb.append("  end\n  assign ").append(cat(out.reversed()))
+                .append(" = rom[").append(cat(in)).append("];\n").toString();
     }
 
     private static boolean bit(String blob, int maskStart, int address) {

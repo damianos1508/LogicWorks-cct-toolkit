@@ -54,12 +54,12 @@ java -jar target/lwcct.jar verilog SCHALTUNG.cct NETZ.v        # strukturelle Ve
 ```
 
 Ohne Ausgabedatei schreiben `svg` und `verilog` auf die Standardausgabe. `write` überschreibt nie die
-Eingabedatei. Exit-Code 0 = ok, 1 = Fehler (z. B. kaputte Datei) oder Befund bei `check`, 2 = falscher Aufruf.
+Eingabedatei. Eine Bibliothek (`.clf`) enthält keine Schaltung: `write` kopiert sie, die anderen Befehle melden einen Fehler. Exit-Code 0 = ok, 1 = Fehler (z. B. kaputte Datei) oder Befund bei `check`, 2 = falscher Aufruf.
 
 ## Bibliothek
 
 ```java
-Cct c = Cct.read(Path.of("SCHALTUNG.cct")              // Pfad zur eigenen Schaltung);
+Cct c = Cct.read(Path.of("SCHALTUNG.cct"));   // Pfad zur eigenen Schaltung
 for (Cct.Device d : c.top().devices())
     System.out.println(d.id() + " " + c.typeOf(d).name() + " " + d.name());
 

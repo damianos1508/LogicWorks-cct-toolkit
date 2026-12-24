@@ -34,23 +34,38 @@ Dateien, `[…]` ist optional.
 | `lw-blatt`     | Zeichenblatt an den Inhalt anpassen |
 | `lw-svg`       | Übersichtsbild (SVG, optional PNG) ohne LogicWorks |
 | `lw-shot.ps1`, `lw-click.ps1`, `lw-open-check.ps1` | in LogicWorks öffnen, klicken, fotografieren, Öffnen prüfen |
-| `LWcct.pm`, `LWlib.pm`, `LWroute.pm` | gemeinsame Bibliotheken: Dateiformat, Bauteile aus `.clf`, Leitungssuche |
-
 Jedes Skript beschreibt im Kopf alle Optionen. Das Dateiformat steht in [../docs/FORMAT.md](../docs/FORMAT.md).
+
+Für alle Skripte gilt:
+- Eine unbekannte Option oder ein unbrauchbarer Wert ist ein Fehler, nichts wird still übergangen.
+- Kein Werkzeug überschreibt seine Eingabedatei. Einzige Ausnahme ist `lw-clf set` ohne `--target`, dort bleibt eine `.bak`.
+- Bibliotheken (`.clf`) liest nur `lw-clf`. Die anderen Werkzeuge brauchen eine Schaltung und melden sonst einen Fehler.
+
+Gemeinsame Teile:
+
+| Datei | Inhalt |
+|---|---|
+| `LWcct.pm`      | Dateiformat lesen und schreiben, Optionen, Dateien sicher speichern |
+| `LWlib.pm`      | Bauteiltypen aus `.clf` übernehmen oder selbst erzeugen |
+| `LWmodels.pm`, `LWlogic.pm` | Verhalten der Bauteile für `lw-sim`; Fläche und Stufen der Gatter, PROM-Inhalt |
+| `LWdrawing.pm`, `LWunion.pm` | gezeichnete Teilstücke eines Netzes; zusammenhängende Mengen |
+| `LWedit.pm`, `LWbuses.pm`, `LWwires.pm`, `LWroute.pm`, `LWlayout.pm` | Teile von `lw-build`: Schaltung ändern, Busse, Leitungen, Wegsuche, `anordnen` |
+| `LwWindow.ps1`  | LogicWorks öffnen, bedienen, fotografieren, schließen |
 
 ## Tests
 
 ```bash
-perl perl/t/werkzeuge.t
+perl perl/t/build.t                                                       # ein Bereich
+for t in perl/t/*.t; do perl $t > /dev/null 2>&1 || echo "FEHLER $t"; done     # alle, einige Minuten
 ```
 
-`mvn test` startet sie mit, wenn `perl` im Pfad liegt.
+`mvn test` startet sie nebeneinander mit, wenn `perl` im Pfad liegt.
 
 - Geprüft wird jedes Perl-Werkzeug mit den Beispieldateien des Repos. Wo ein Werkzeug eine Schaltung ändert,
   muss die geänderte Schaltung danach ihren Test bestehen (`perl/t/*.lwt`).
 - Fehlerfälle sind dabei: offener Port, falsche Verdrahtung, Verbindung nur per Namen.
-- Die PowerShell-Skripte brauchen LogicWorks. Von ihnen wird nur die Syntax geprüft.
-- LogicWorks selbst wird für die Tests nicht gebraucht.
+- LogicWorks wird für die Tests nicht gebraucht. Von den PowerShell-Skripten sind deshalb nur Syntax, Dateiprüfung und
+  Fehlermeldungen getestet. Tests mit Bibliotheksteilen werden ohne LogicWorks-Bibliotheken übersprungen.
 
 ## Umgebungsvariablen
 
@@ -109,7 +124,8 @@ perl perl/lw-funk.pl  src/test/resources/Volladdierer.cct     # Netze, die nur p
 
 `lw-funk` zählt je Netz die gezeichneten Teilstücke. Ein Netz aus mehreren Teilstücken ist nur über den gleichen
 Namen verbunden („Funkverbindung“). Netze an Breakouts werden als Bus-Signale getrennt gezählt. Hat ein Teilstück eines Bus-Signals keinen eigenen
-Breakout, hängt es nur per Namen am Bus und zählt als Funkverbindung.
+Breakout, hängt es nur per Namen am Bus und zählt als Funkverbindung. `--all` listet auch die Bus-Signale auf,
+`--inst` prüft zusätzlich die Instanzkopien der Bausteine.
 
 ## lw-sim: Zeitsimulation
 
@@ -213,6 +229,8 @@ perl perl/lw-pfad.pl src/test/resources/Volladdierer.cct --stages   # Anzahl Bau
 - `--ge`: Stufen in Zellen der Gatteräquivalent-Tabelle (siehe `lw-ge`). Breitere Gatter zählen als Baum.
 - `--shortest`: kürzester Weg von Flipflop zu Flipflop, für die Hold-Prüfung.
 - `--to NETZ,..`: nur diese Ziele. `--all`: alle Ziele ausgeben.
+- `--time NETZ,..`: Ankunftszeit einzelner Netze.
+- `--names`: gleichnamige, aber getrennt gezeichnete Netze einer Ebene zusammenfassen.
 
 ## lw-ge: Fläche in Gatteräquivalenten
 
@@ -232,9 +250,10 @@ perl perl/lw-build.pl EIN.cct PLAN.txt AUS.cct
 ```
 
 Die Eingabedatei wird nie überschrieben. Am Ende prüft `lw-build` das Ergebnis wie `lw-check`.
-Der Bauplan hat einen Befehl pro Zeile. Kommentare beginnen mit `# `.
+Der Bauplan hat einen Befehl pro Zeile, Kommentare beginnen mit `# `. Fehler im Bauplan meldet
+`lw-build` mit Zeilennummer, bevor etwas geschrieben wird.
 
-Beispiel aus `perl/t/werkzeuge.t`: Das XOR-Gatter des Halbaddierers wird gelöscht, neu gesetzt und als
+Beispiel aus `perl/t/build.t`: Das XOR-Gatter des Halbaddierers wird gelöscht, neu gesetzt und als
 Leitungen verdrahtet. Danach besteht die neue Schaltung `perl/t/halbaddierer.lwt`.
 
 ```
@@ -462,7 +481,11 @@ powershell -ExecutionPolicy Bypass -File perl\lw-click.ps1 -Real -File X.cct -Ou
   - lässt andere LogicWorks-Fenster unberührt,
   - `-Window` nimmt nur das eigene Fenster auf, auch wenn es verdeckt ist,
   - `-Menu` führt Menübefehle aus.
-- **`lw-open-check`:** meldet `OK` oder den Text eines Fehlerdialogs.
+- **`lw-open-check`:** meldet `OK` oder `FEHLER` mit dem Text des Fehlerdialogs (Exit-Code 1). Erscheint die Datei nach
+  46 s nicht im Fenster, ist das auch ein `FEHLER`.
+- **Drucker:** LogicWorks fragt beim Öffnen den Standarddrucker nach der Blattgröße und wartet, wenn er nicht antwortet.
+  Die Skripte brechen das Warten ab, das Öffnen dauert dann rund 10 s länger. Als Standarddrucker geht zum Beispiel
+  „Microsoft Print to PDF“ ohne Wartezeit.
 - **`lw-click`:**
   - führt Schritte aus: Klicks an Bildschirmpunkten, warten, dann ein Foto `<name>.png`,
   - Schalter reagieren nur mit `-Real`, also echten Mausklicks.

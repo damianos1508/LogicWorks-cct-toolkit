@@ -21,7 +21,8 @@ import java.util.regex.Pattern;
  * </ul>
  */
 public final class VerilogExport {
-    private static final Pattern GATE = Pattern.compile("(AND|NAND|OR|NOR|XOR|XNOR|NOT|Inverter|Buffer)(-?\\d+)?( \\(\\d+-Inv\\))?");
+    private static final Pattern GATE =
+            Pattern.compile("(AND|NAND|OR|NOR|XOR|XNOR|NOT|Inverter|Buffer)(-?\\d+)?( \\(\\d+-Inv\\))?");
     private static final Map<String, String> PRIMITIVE = Map.of("AND", "and", "NAND", "nand", "OR", "or", "NOR", "nor",
             "XOR", "xor", "XNOR", "xnor", "NOT", "not", "Inverter", "not", "Buffer", "buf");
     private static final Set<String> KEYWORDS = Set.of("always", "and", "assign", "begin", "buf", "bufif0", "bufif1", "case",
@@ -76,7 +77,8 @@ public final class VerilogExport {
         List<String> pins = PartModels.pinIds(type);
         String behaviour = PartModels.body(type);
         StringBuilder sb = new StringBuilder("\n");
-        sb.append(comment("LogicWorks library part \"" + type.name() + "\"" + (behaviour == null ? ": behaviour not modelled" : "")));
+        sb.append(comment("LogicWorks library part \"" + type.name() + "\""
+                + (behaviour == null ? ": behaviour not modelled" : "")));
         sb.append("module ").append(name).append(" (").append(String.join(", ", pins)).append(");\n");
         for (String declaration : pinDeclarations(type)) sb.append("  ").append(declaration).append('\n');
         return sb.append(behaviour == null ? "" : behaviour).append("endmodule\n").toString();

@@ -14,7 +14,8 @@ class MainTest {
     final ByteArrayOutputStream out = new ByteArrayOutputStream(), err = new ByteArrayOutputStream();
 
     int run(String... args) {
-        return Main.run(args, new PrintStream(out, true, StandardCharsets.UTF_8), new PrintStream(err, true, StandardCharsets.UTF_8));
+        return Main.run(args, new PrintStream(out, true, StandardCharsets.UTF_8),
+                new PrintStream(err, true, StandardCharsets.UTF_8));
     }
 
     String out() {
@@ -38,6 +39,18 @@ class MainTest {
         assertTrue(err.toString(StandardCharsets.UTF_8).contains("nicht gefunden"), err.toString(StandardCharsets.UTF_8));
         assertEquals(1, run("info", dir.toString()));
         assertTrue(err.toString(StandardCharsets.UTF_8).contains("ist ein Ordner"), err.toString(StandardCharsets.UTF_8));
+    }
+
+    /** A library (.clf) has types but no circuit; "ok" or an empty list would hide that. */
+    @Test
+    void fileWithoutCircuitIsAnError(@TempDir Path dir) throws Exception {
+        Path library = Files.writeString(dir.resolve("bib.clf"), "(F(8))");
+        for (String command : new String[] {"info", "check", "svg", "verilog"}) {
+            assertEquals(1, run(command, library.toString()), command);
+            assertTrue(err.toString(StandardCharsets.UTF_8).contains("keine Schaltung"), command);
+            err.reset();
+        }
+        assertEquals(0, run("write", library.toString(), dir.resolve("kopie.clf").toString()));
     }
 
     @Test

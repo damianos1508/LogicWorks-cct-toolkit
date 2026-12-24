@@ -91,7 +91,7 @@ Vor dem Bauen:
 ## Einen Baustein mit Testschaltung bauen
 
 Vorbild: 8-Bit-Register `REG8` mit Bidir-Datenport, Pläne `perl/t/reg8_innen.txt` und `perl/t/reg8_test.txt`, Test
-`perl/t/reg8.lwt`. Der Repo-Test (`perl/t/werkzeuge.t`) läuft genau diese Kette:
+`perl/t/reg8.lwt`. Der Repo-Test (`perl/t/baustein.t`) läuft genau diese Kette:
 
 ```
 perl perl/lw-build.pl    perl/Leer.cct perl/t/reg8_innen.txt innen_roh.cct       # Innenschaltung mit Ports
@@ -120,6 +120,6 @@ Regeln:
 ## Am Repo selbst arbeiten
 
 - Testgetrieben: erst ein Test, der rot ist, dann der Code.
-- `mvn test` prüft die Java-Bibliothek, die Perl-Werkzeuge (`perl/t/werkzeuge.t`) und dass Perl- und Java-Parser
+- `mvn test` prüft die Java-Bibliothek, die Perl-Werkzeuge (`perl/t/*.t`) und dass Perl- und Java-Parser
   dieselbe Netzliste lesen. Mit `-Dlwcct.corpus=ORDNER` zusätzlich jede `.cct` eines Ordners.
 - Keine privaten Pfade, Namen oder Schaltungen in dieses Repo.

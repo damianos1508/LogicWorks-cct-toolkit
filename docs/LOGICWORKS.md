@@ -18,8 +18,8 @@ echtem LogicWorks 4 beobachtet. Das Dateiformat steht in [FORMAT.md](FORMAT.md),
 Einfache Gatter (AND-2, XOR-2, XNOR-2), Mux und Binary Probe vertragen offene Pins.
 
 `lw-open-check.ps1` öffnet eine Datei in einem eigenen LogicWorks-Fenster und meldet `OK` oder den Text des
-Fehlerdialogs. Es ist die einzige Prüfung, die solche Abstürze sicher findet. Steht im Fenstertitel nur
-„Circuit1.cct“, wurde die Datei nicht geladen.
+Fehlerdialogs. Es ist die einzige Prüfung, die solche Abstürze sicher findet. Zeigt LogicWorks die
+Datei gar nicht an, meldet es ebenfalls `FEHLER`.
 
 ## 2. Simulation: LogicWorks rechnet anders als lw-sim
 

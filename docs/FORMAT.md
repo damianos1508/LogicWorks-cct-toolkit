@@ -35,7 +35,7 @@ Eine Datei ist **ein** binärsicherer S-Ausdruck. Ein Record ist
 - **Nachspann**: Hinter dem Ende des äußersten Records können Restbytes stehen. Gesehen in eigenen Bibliotheken:
   LogicWorks überschreibt die Datei offenbar, ohne sie zu kürzen, sodass das Ende einer älteren, längeren
   Fassung stehen bleibt. Alles nach dem ersten vollständigen Top-Record wird ungelesen mitgeschrieben, in Java wie in Perl.
-  **[Test: NodeTest, RoundTripTest, werkzeuge.t]**
+  **[Test: NodeTest, RoundTripTest, dateien.t]**
 
 **Bytegenauer Round-Trip:** Parsen und Schreiben ergibt für alle Korpusdateien dieselben Bytes. Beim Schreiben
 wird die Längenangabe eines geänderten Strings neu berechnet. **[Test: RoundTripTest]**

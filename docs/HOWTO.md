@@ -215,7 +215,7 @@ Die Tests laufen auf vier Ebenen:
 - **Fixtures:** Eingebaute Beispieldateien laufen immer.
 - **Korpus:** Mit `mvn test -Dlwcct.corpus=D:\meine\schaltungen` wird jede `.cct`/`.clf` dieses Ordners gelesen, bytegleich zurückgeschrieben, exportiert und auf Lage der Leitungsenden geprüft.
 - **Icarus:** Ist Icarus installiert, wird jeder Verilog-Export übersetzt und ein Teil simuliert. Anderer Pfad: `-Dlwcct.iverilog=D:\iverilog\bin`.
-- **Perl:** Liegt `perl` im Pfad, laufen die Tests der Perl-Werkzeuge (`perl/t/werkzeuge.t`) mit. Außerdem muss der Perl-Parser aus jeder Datei dieselbe Netzliste lesen wie die Java-Bibliothek.
+- **Perl:** Liegt `perl` im Pfad, laufen die Tests der Perl-Werkzeuge (`perl/t/*.t`) mit. Außerdem muss der Perl-Parser aus jeder Datei dieselbe Netzliste lesen wie die Java-Bibliothek.
 
 Fehlt Korpus, Icarus oder Perl, werden diese Tests übersprungen, nicht rot.
 

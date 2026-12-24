@@ -117,7 +117,8 @@ public final class SvgExport {
         Extent box = body.grown(BOX_MARGIN);
         page.add(box.x0, box.y0 - LABEL_HEIGHT);
         page.add(box.x1, box.y1);
-        boxes.append(String.format("<rect x=\"%d\" y=\"%d\" width=\"%d\" height=\"%d\"/>\n", box.x0, box.y0, box.width(), box.height()));
+        boxes.append(String.format("<rect x=\"%d\" y=\"%d\" width=\"%d\" height=\"%d\"/>\n",
+                box.x0, box.y0, box.width(), box.height()));
         String typeName = type == null ? "?" + device.typeKey() : type.name();
         if (device.name() == null) {
             label("name", box.x0, box.y0 - LABEL_GAP, typeName);
@@ -148,7 +149,8 @@ public final class SvgExport {
     }
 
     private void text(String cssClass, int x, int y, String attributes, String text) {
-        labels.append(String.format("<text class=\"%s\" x=\"%d\" y=\"%d\"%s>%s</text>\n", cssClass, x, y, attributes, escape(text)));
+        labels.append(String.format("<text class=\"%s\" x=\"%d\" y=\"%d\"%s>%s</text>\n",
+                cssClass, x, y, attributes, escape(text)));
     }
 
     /** XML text; control characters, which XML 1.0 forbids, become spaces. */

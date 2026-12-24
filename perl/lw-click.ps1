@@ -10,58 +10,46 @@
 param([Parameter(Mandatory)][string]$File, [Parameter(Mandatory)][string]$Out, [Parameter(Mandatory)][string]$Steps,
       [int]$Wait = 8, [double]$Pause = 5, [double]$ClickPause = 0.6, [switch]$Real, [int]$Hold = 400,
       [int]$AttachPid = 0, [switch]$Keep)
-Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-Add-Type @'
-using System; using System.Runtime.InteropServices;
-public static class LwC {
-  [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
-  [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(POINT p);
-  [DllImport("user32.dll")] public static extern bool ScreenToClient(IntPtr h, ref POINT p);
-  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
-  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
-  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
-  [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT p);
-  [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, uint d, IntPtr e);
-  [DllImport("user32.dll")] public static extern IntPtr GetDC(IntPtr h);
-  [DllImport("gdi32.dll")] public static extern int GetDeviceCaps(IntPtr dc, int i);
-  public static double Scale() { IntPtr dc = GetDC(IntPtr.Zero); return (double)GetDeviceCaps(dc, 118) / GetDeviceCaps(dc, 8); }   // DESKTOPHORZRES / HORZRES (Windows-Skalierung)
-  public static int HoldMs = 120;
-  public static void RealClick(int x, int y) {
-    double s = Scale(); POINT old; GetCursorPos(out old); SetCursorPos((int)Math.Round(x / s), (int)Math.Round(y / s)); System.Threading.Thread.Sleep(80);
-    mouse_event(2, 0, 0, 0, IntPtr.Zero); System.Threading.Thread.Sleep(HoldMs); mouse_event(4, 0, 0, 0, IntPtr.Zero);
-    System.Threading.Thread.Sleep(80); SetCursorPos(old.X, old.Y);
+trap { "FEHLER $_"; exit 1 }
+. (Join-Path $PSScriptRoot 'LwWindow.ps1')
+
+function Wait-Seconds([double]$Seconds) { Start-Sleep -Milliseconds ([int]($Seconds * 1000)) }
+
+# ein Element eines Schritts ausfuehren
+function Invoke-Element([string]$Element) {
+  if ($Element -like 'k=*') {
+    [System.Windows.Forms.SendKeys]::SendWait($Element.Substring(2).Replace('_', ' '))
+    return
   }
-  public static void Click(int x, int y) {
-    POINT p; p.X = x; p.Y = y; IntPtr h = WindowFromPoint(p); ScreenToClient(h, ref p);
-    IntPtr l = (IntPtr)((p.Y << 16) | (p.X & 0xFFFF));
-    PostMessage(h, 0x200, IntPtr.Zero, l); PostMessage(h, 0x201, (IntPtr)1, l); PostMessage(h, 0x202, IntPtr.Zero, l);
+  if ($Element -notmatch '^(dbl=)?(\d+),(\d+)$') { throw "Element '$Element' ist weder x,y noch dbl=x,y noch k=TEXT" }
+  $double, $x, $y = $Matches[1], [int]$Matches[2], [int]$Matches[3]
+  if ($double) {
+    [LwWindow]::MouseClick($x, $y, $Hold)
+    Start-Sleep -Milliseconds 50
   }
+  if ($double -or $Real) { [LwWindow]::MouseClick($x, $y, $Hold) } else { [LwWindow]::PostClick($x, $y) }
 }
-'@
-function Shot([string]$png) {
-  $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-  $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
-  $g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
-  $bmp.Save($png); $g.Dispose(); $bmp.Dispose()
+
+[void](New-Item -ItemType Directory -Force $Out)
+$process = if ($AttachPid) { Get-Process -Id $AttachPid -ErrorAction Stop } else { Start-LogicWorks $File $Wait }
+"PID $($process.Id)"
+$failed = $false
+try {
+  foreach ($step in $Steps.Split(';')) {
+    $name, $elements = $step.Split(':', 2)
+    [void][LwWindow]::SetForegroundWindow($process.MainWindowHandle)
+    Start-Sleep -Milliseconds 300
+    foreach ($element in "$elements".Split(' ', [StringSplitOptions]::RemoveEmptyEntries)) {
+      Invoke-Element $element
+      Wait-Seconds $ClickPause
+    }
+    Wait-Seconds $Pause
+    Save-Screen (Join-Path $Out "$name.png")
+    "Schritt ${name}: Bild gespeichert"
+  }
+} catch {
+  "FEHLER $_"
+  $failed = $true
 }
-[LwC]::HoldMs = $Hold
-$full = (Resolve-Path $File).Path
-New-Item -ItemType Directory -Force $Out | Out-Null
-if ($AttachPid) { $p = Get-Process -Id $AttachPid } else {
-  $p = Start-Process "C:\Program Files (x86)\LogicWorks 4.0\Program\LogicWorks.exe" -ArgumentList "`"$full`"" -PassThru
-  Start-Sleep $Wait }
-"PID $($p.Id)"
-$main = (Get-Process -Id $p.Id).MainWindowHandle
-foreach ($st in $Steps.Split(';')) {
-  $name, $pts = $st.Split(':', 2)
-  if ($main -ne [IntPtr]::Zero) { [void][LwC]::SetForegroundWindow($main); Start-Sleep -Milliseconds 300 }
-  if ($pts) { foreach ($xy in $pts.Trim().Split(' ', [StringSplitOptions]::RemoveEmptyEntries)) {
-    if ($xy -like 'k=*') { [System.Windows.Forms.SendKeys]::SendWait($xy.Substring(2).Replace('_', ' ')); Start-Sleep -Milliseconds ([int]($ClickPause * 1000)); continue }
-    if ($xy -like 'dbl=*') { $x, $y = $xy.Substring(4).Split(','); [LwC]::RealClick([int]$x, [int]$y); Start-Sleep -Milliseconds 50; [LwC]::RealClick([int]$x, [int]$y); Start-Sleep -Milliseconds ([int]($ClickPause * 1000)); continue }
-    $x, $y = $xy.Split(','); if ($Real) { [LwC]::RealClick([int]$x, [int]$y) } else { [LwC]::Click([int]$x, [int]$y) }; Start-Sleep -Milliseconds ([int]($ClickPause * 1000)) } }
-  Start-Sleep -Milliseconds ([int]($Pause * 1000))
-  Shot (Join-Path $Out "$name.png"); "Schritt ${name}: Bild gespeichert"
-}
-if ($Keep -or $AttachPid) { "offen gelassen (PID $($p.Id))" } else {
-  & (Join-Path $PSScriptRoot 'lw-shot.ps1') -File $File -Png 'x' -ClosePid $p.Id
-  "geschlossen" }
+if ($Keep -or $AttachPid) { "offen gelassen (PID $($process.Id))" } else { Close-LogicWorks $process.Id; 'geschlossen' }
+if ($failed) { exit 1 }

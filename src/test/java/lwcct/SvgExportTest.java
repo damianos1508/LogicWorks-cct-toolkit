@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.regex.Pattern;
 import javax.xml.parsers.DocumentBuilderFactory;
 import org.junit.jupiter.api.Test;
 import org.w3c.dom.Document;
@@ -11,6 +12,8 @@ import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
 
 class SvgExportTest {
+    private static final Pattern PATH_POINT =
+            Pattern.compile("(?:M|A-?\\d+ -?\\d+ 0 \\d \\d )(-?\\d+) (-?\\d+)");
 
     static Document xml(String svg) throws Exception {
         return DocumentBuilderFactory.newInstance().newDocumentBuilder()
@@ -80,7 +83,8 @@ class SvgExportTest {
 
     @Test
     void portNamesSitWhereLogicWorksPutsThem() throws Exception {
-        // Halbaddierer.cct: Port In "a" (\x91 5, W -658 -2B5) = rechtsbuendig links vom Port, Port Out "sum" (IA, \x91 3) linksbuendig rechts davon
+        // Halbaddierer.cct: Port In "a" (\x91 5, W -658 -2B5) = rechtsbuendig links vom Port,
+        // Port Out "sum" (IA, \x91 3) linksbuendig rechts davon
         Cct c = Fixtures.load("Halbaddierer.cct");
         Document d = xml(SvgExport.toSvg(c, c.top()));
         Element a = text(d, "a"), sum = text(d, "sum");
@@ -105,13 +109,14 @@ class SvgExportTest {
 
     @Test
     void andOutlineHasNoStep() throws Exception {
-        // QuickDraw: Rahmen-Boegen liegen im Rechteck, Linien haengen rechts unter ihren Punkten -> unten buendig wie in LogicWorks
+        // QuickDraw: Rahmen-Boegen liegen im Rechteck, Linien haengen rechts unter ihren Punkten
+        // -> unten buendig wie in LogicWorks
         Cct c = Fixtures.load("Halbaddierer.cct");
         Cct.Type and = c.types().values().stream().filter(t -> t.name().equals("AND-2")).findFirst().orElseThrow();
         String svg = Pict.toSvg(and);
-        int lineBottom = java.util.regex.Pattern.compile("y[12]=\"(-?\\d+)\"").matcher(svg).results()
+        int lineBottom = Pattern.compile("y[12]=\"(-?\\d+)\"").matcher(svg).results()
                 .mapToInt(m -> Integer.parseInt(m.group(1))).max().orElseThrow();
-        int arcBottom = java.util.regex.Pattern.compile("(?:M|A-?\\d+ -?\\d+ 0 \\d \\d )(-?\\d+) (-?\\d+)").matcher(svg).results()
+        int arcBottom = PATH_POINT.matcher(svg).results()
                 .mapToInt(m -> Integer.parseInt(m.group(2))).max().orElseThrow();
         assertEquals(lineBottom, arcBottom, svg);
         assertTrue(svg.contains("stroke-linecap=\"square\""), "Linien decken ihr Endpixel ab");
@@ -119,13 +124,14 @@ class SvgExportTest {
 
     @Test
     void gateTipSitsOnOutputPin() throws Exception {
-        // Das PICT liegt mit seinem eigenen Rahmen im Kasten ab W, nicht mit dem Koerperkasten (\x9B): sonst sitzt das Gatter zu hoch
+        // Das PICT liegt mit seinem eigenen Rahmen im Kasten ab W, nicht mit dem Koerperkasten (\x9B):
+        // sonst sitzt das Gatter zu hoch
         for (String f : new String[] {"Halbaddierer.cct", "Volladdierer.cct"}) {
             Cct c = Fixtures.load(f);
             for (Cct.Type t : c.types().values()) {
                 if (!t.name().matches("(AND|XOR|OR)-2")) continue;
                 Cct.Pin out = t.pins().stream().filter(p -> p.name().equals("OUT")).findFirst().orElseThrow();
-                int[] tip = java.util.regex.Pattern.compile("(?:M|A-?\\d+ -?\\d+ 0 \\d \\d )(-?\\d+) (-?\\d+)").matcher(Pict.toSvg(t)).results()
+                int[] tip = PATH_POINT.matcher(Pict.toSvg(t)).results()
                         .map(m -> new int[] {Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2))})
                         .max(java.util.Comparator.comparingInt(p -> p[0])).orElseThrow();
                 assertTrue(Math.abs(tip[1] - out.y()) <= 14, t.name() + ": Spitze y=" + tip[1] + ", Pin OUT y=" + out.y());

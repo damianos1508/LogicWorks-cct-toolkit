@@ -1,48 +1,105 @@
 #!/usr/bin/perl
 # lw-funk: "Funkverbindungen" finden - Pins, die nur ueber den Netznamen (oder gar nicht sichtbar) verbunden sind.
-#   perl lw-funk.pl <datei.cct> [--all]      (--all: auch Netze mit Bus/Breakout einzeln auflisten)
+#   perl lw-funk.pl <datei.cct> [--all] [--inst]
+#   --all   auch Netze mit Bus/Breakout einzeln auflisten
+#   --inst  auch die Instanzkopien in den Bauteilen pruefen
 # Je Netz und Ebene: Gruppen (= gezeichnete Teilstuecke) zaehlen und in jeder Gruppe pruefen, ob alle Pin-Enden
 # ueber Leitungsstuecke zusammenhaengen. Ein Netz mit mehr als einer Gruppe ist per Namen verbunden ("Funk").
-# Netze an Breakouts gelten als Bus-Signale (LogicWorks verbindet sie ueber den gezeichneten Bus) und werden getrennt gezaehlt.
-# Ein Teilstueck eines Bus-Signals ohne eigenen Breakout ist dagegen nur per Namen verbunden.
-use strict; use warnings; use FindBin; use lib $FindBin::Bin; use LWcct;
-my ($file) = grep { !/^--/ } @ARGV; die "Aufruf: perl lw-funk.pl <datei.cct> [--all]\n" unless $file; my $alle = grep { $_ eq '--all' } @ARGV;
-my $m = LWcct::load($file); my $X = \&LWcct::hx; my ($nf, $nb, $nz) = (0, 0, 0);
-sub items { my $raw = shift; my @it; my $i = 2; my $L = length $raw;
-  while ($i < $L - 1) { if (substr($raw, $i, 1) ne '(') { $i++; next } my ($d, $j) = (0, $i);
-    do { my $ch = substr($raw, $j, 1); $d++ if $ch eq '('; $d-- if $ch eq ')'; $j++ } while ($d > 0 && $j < $L); push @it, substr($raw, $i, $j - $i); $i = $j } @it }
-for my $c (@{ $m->{circuits} }) {
-  next if $c->{owner} =~ /^inst:/ && !grep { $_ eq '--inst' } @ARGV;
-  my @out;
-  for my $n (@{ $c->{nets} }) {
-    my @g = @{ $n->{groups} }; my $name = $n->{name} // "N$n->{id}";
-    my $isbo = sub { my $d = $c->{dev}{ $_[0]{dev} }; my $t = $d && LWcct::type_of($m, $d); $t && $t->{name} eq q{Breakout} };
-    my $bus = grep { $isbo->($_) } map { @{ $_->{pins} } } @g;
-    # am Bus braucht jedes gezeichnete Teilstueck einen Breakout; eines ohne haengt nur per Namen am Bus-Signal
-    my $lose = $bus ? grep { my $g = $_; @{ $g->{pins} } && !grep { $isbo->($_) } @{ $g->{pins} } } @g : 0;
-    my $pins = () = map { @{ $_->{pins} } } @g;
-    # Zusammenhang je Gruppe
-    my $bad = 0;
-    for my $g (@g) { my $raw = LWcct::raw($m, $g->{node}); my (@seg, @end);
-      for my $it (items($raw)) {
-        if ($it =~ /^\(=(?:\(G[0-9A-F]+\))?(-?[0-9A-F]+) (-?[0-9A-F]+) (-?[0-9A-F]+) (-?[0-9A-F]+)\)$/) { push @seg, [ map { $X->($_) } $1, $2, $3, $4 ] }
-        elsif ($it =~ /^\(>/ && $it =~ /\(=\(G[0-9A-F]+\)(-?[0-9A-F]+) (-?[0-9A-F]+) (-?[0-9A-F]+) (-?[0-9A-F]+)\)/) { push @end, [ map { $X->($_) } $1, $2, $3, $4 ] } }
-      next if @end < 2;
-      my %par; my $f; $f = sub { my $x = shift; $par{$x} //= $x; $par{$x} eq $x ? $x : ($par{$x} = $f->($par{$x})) };
-      my $u = sub { my ($a, $b) = map { $f->($_) } @_; $par{$a} = $b if $a ne $b };
-      my $on = sub { my ($p, $s) = @_; my ($x1, $y1, $x2, $y2) = @$s; my ($x, $y) = @$p;
-        ($x1 == $x2 && $x == $x1 && ($y - $y1) * ($y - $y2) <= 0) || ($y1 == $y2 && $y == $y1 && ($x - $x1) * ($x - $x2) <= 0) };
-      for my $i (0 .. $#seg) { for my $j ($i + 1 .. $#seg) { my ($s, $t) = ($seg[$i], $seg[$j]);
-          $u->("s$i", "s$j") if grep { $on->($_, $t) } [ @$s[0, 1] ], [ @$s[2, 3] ] or grep { $on->($_, $s) } [ @$t[0, 1] ], [ @$t[2, 3] ] } }
-      for my $k (0 .. $#end) { my $e = $end[$k]; $f->("p$k");
-        for my $pt ([ @$e[0, 1] ], [ @$e[2, 3] ]) { for my $i (0 .. $#seg) { $u->("p$k", "s$i") if $on->($pt, $seg[$i]) }
-          for my $l (0 .. $#end) { next if $l == $k; $u->("p$k", "p$l") if grep { "@$_" eq "@$pt" } [ @{ $end[$l] }[0, 1] ], [ @{ $end[$l] }[2, 3] ] } } }
-      my %r = map { ($f->("p$_") => 1) } 0 .. $#end; $bad++ if keys %r > 1 }
-    next if $pins < 2;
-    if ($bad) { push @out, "  NICHT ZUSAMMENHAENGEND  $name ($bad Gruppe(n) mit getrennten Teilen)"; $nz++ }
-    if ($lose) { $nf++; push @out, "  PER NAMEN (Funk)      $name: $lose Teilstueck(e) ohne Leitung zum Bus" }
-    elsif (@g > 1) { if ($bus) { $nb++; push @out, "  Bus-Signal            $name (" . scalar(@g) . " Gruppen)" if $alle } else { $nf++; push @out, "  PER NAMEN (Funk)      $name: " . scalar(@g) . " Gruppen, $pins Pins" } }
-  }
-  print "== $c->{owner}" . (@out ? '' : ': alles gezeichnet') . "\n", map { "$_\n" } @out;
+# Netze an Breakouts gelten als Bus-Signale (LogicWorks verbindet sie ueber den gezeichneten Bus) und werden getrennt
+# gezaehlt. Ein Teilstueck eines Bus-Signals ohne eigenen Breakout ist dagegen nur per Namen verbunden.
+use strict;
+use warnings;
+use FindBin;
+use lib $FindBin::Bin;
+use LWcct;
+use LWdrawing;
+use LWunion;
+use List::Util qw(uniq);
+
+my %option = LWcct::options('perl lw-funk.pl <datei.cct> [--all] [--inst]', 1, 'all', 'inst');
+my $m      = LWcct::load($ARGV[0]);
+my %count  = (by_name => 0, split => 0, bus => 0);
+
+for my $circuit (@{ $m->{circuits} }) {
+  next if $circuit->{owner} =~ /^inst:/ && !$option{inst};
+  my @findings = map { check_net($circuit, $_) } @{ $circuit->{nets} };
+  print "== $circuit->{owner}", @findings ? '' : ': alles gezeichnet', "\n", map { "  $_\n" } @findings;
 }
-printf "Summe: %d Netze per Namen verbunden, %d nicht zusammenhaengend, %d Bus-Signale (ueber Breakouts)\n", $nf, $nz, $nb;
+printf "Summe: %d Netze per Namen verbunden, %d nicht zusammenhaengend, %d Bus-Signale (ueber Breakouts)\n",
+  @count{qw(by_name split bus)};
+
+sub check_net {
+  my ($circuit, $net) = @_;
+  my $pins = @{ $net->{pins} };
+  return if $pins < 2;
+  my $name   = LWcct::net_name($net);
+  my @groups = @{ $net->{groups} };
+  my @findings;
+  if (my $broken = grep { !is_connected($_) } @groups) {
+    $count{split}++;
+    push @findings, "NICHT ZUSAMMENHAENGEND  $name ($broken Gruppe(n) mit getrennten Teilen)";
+  }
+  my @without_breakout = grep { !has_breakout($circuit, $_) } @groups;
+  my $is_bus           = @without_breakout < @groups;
+  my $loose            = grep { @{ $_->{pins} } } @without_breakout;
+  if ($is_bus && $loose) {
+    $count{by_name}++;
+    push @findings, "PER NAMEN (Funk)      $name: $loose Teilstueck(e) ohne Leitung zum Bus";
+  }
+  elsif ($is_bus && @groups > 1) {
+    $count{bus}++;
+    push @findings, "Bus-Signal            $name (" . @groups . ' Gruppen)' if $option{all};
+  }
+  elsif (@groups > 1) {
+    $count{by_name}++;
+    push @findings, "PER NAMEN (Funk)      $name: " . @groups . " Gruppen, $pins Pins";
+  }
+  return @findings;
+}
+
+sub has_breakout {
+  my ($circuit, $group) = @_;
+  return grep { $_ && $_->{tname} eq 'Breakout' } map { $circuit->{dev}{ $_->{dev} } } @{ $group->{pins} };
+}
+
+# Haengen alle Pins der Gruppe ueber Leitungsstuecke oder direkt ueber ihre Stummel zusammen?
+sub is_connected {
+  my ($group) = @_;
+  my @entries = LWcct::split_entries(LWcct::raw($m, $group->{node}));
+  my @wires   = map { LWcct::segments($_) } grep { /^\(=/ } @entries;
+  my @stubs   = map { LWcct::segments($_) } grep { /^\(>/ } @entries;
+  my $sets    = LWunion->new;
+  join_touching($sets, \@wires, \@stubs);
+  return 1 >= uniq map { $sets->find("stub$_") } 0 .. $#stubs;
+}
+
+sub join_touching {
+  my ($sets, $wires, $stubs) = @_;
+  for my $i (0 .. $#$wires) {
+    for my $j ($i + 1 .. $#$wires) {
+      $sets->join_sets("wire$i", "wire$j") if touch($wires->[$i], $wires->[$j]);
+    }
+  }
+  for my $k (0 .. $#$stubs) {
+    for my $i (0 .. $#$wires) {
+      $sets->join_sets("stub$k", "wire$i") if grep { LWdrawing::lies_on($_, $wires->[$i]) } LWdrawing::ends($stubs->[$k]);
+    }
+    for my $l ($k + 1 .. $#$stubs) {
+      $sets->join_sets("stub$k", "stub$l") if share_end($stubs->[$k], $stubs->[$l]);
+    }
+  }
+  return;
+}
+
+# ein Ende des einen Stuecks liegt auf dem anderen
+sub touch {
+  my ($first, $second) = @_;
+  return grep({ LWdrawing::lies_on($_, $second) } LWdrawing::ends($first))
+    || grep({ LWdrawing::lies_on($_, $first) } LWdrawing::ends($second));
+}
+
+sub share_end {
+  my ($first, $second) = @_;
+  my %end = map { ("@$_" => 1) } LWdrawing::ends($first);
+  return grep { $end{"@$_"} } LWdrawing::ends($second);
+}

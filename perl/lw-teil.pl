@@ -3,44 +3,51 @@
 #
 #   perl lw-teil.pl <ein.cct> <Typname der Unterschaltung> <bauplan.txt> <aus.cct>
 #
+# Statt einer Datei kann der Bauplan auch aus der Innenschaltung erzeugt werden:
+#   "busbau:OPTIONEN"        mit lw-busbau
+#   "gen:SKRIPT OPTIONEN"    mit einem eigenen Perl-Skript, Aufruf: SKRIPT ein.cct aus.cct OPTIONEN --plan DATEI --plan-only 1
+#
 # Ablauf: Die Schaltung in der Typdefinition wird voruebergehend zur obersten Ebene gemacht, lw-build wendet
 # den Bauplan an, das Ergebnis kommt zurueck in die Typdefinition. Instanzkopien der Unterschaltung (die
 # LogicWorks beim Speichern zusaetzlich im Bauteil ablegt) werden entfernt; LogicWorks erzeugt sie beim
 # naechsten Speichern neu aus der Typdefinition (so sahen auch aeltere, von LogicWorks gespeicherte Dateien aus).
 # Achtung: Die Anschluesse (Ports) der Unterschaltung duerfen nicht veraendert werden - das Symbol bleibt gleich.
-use strict; use warnings; use FindBin; use lib $FindBin::Bin; use LWcct; use File::Temp qw(tempfile);
+use strict;
+use warnings;
+use FindBin;
+use lib $FindBin::Bin;
+use LWcct;
 
-my ($in, $typ, $plan, $out) = @ARGV;
-die "Aufruf: perl lw-teil.pl <ein.cct> <Typname> <bauplan.txt> <aus.cct>\n" unless $out;
-LWcct::nicht_ueberschreiben($out, $in);
-my $m = LWcct::load($in);
-my ($t) = grep { $_->{name} eq $typ } values %{ $m->{types} } or die "Typ '$typ' nicht gefunden\n";
-my $tE = LWcct::kid($t->{node}, 'E') or die "Typ '$typ' enthaelt keine Schaltung\n";
-my $F = $m->{root}{kids}[0]; my ($topE) = grep { $_->{tag} eq 'E' } @{ $F->{kids} };
-my $raw = $m->{raw};
+LWcct::options('perl lw-teil.pl <ein.cct> <Typname> <bauplan.txt> <aus.cct>', 4);
+my ($in, $name, $plan, $out) = @ARGV;
+LWcct::refuse_overwrite($out, $in, $plan);
 
-# 1. Hilfsdatei: oberste Schaltung := Schaltung der Unterschaltung
-my $tmp = $raw; substr($tmp, $topE->{start}, $topE->{end} - $topE->{start}) = LWcct::raw($m, $tE);
-my ($fh1, $f1) = tempfile(SUFFIX => '.cct', UNLINK => 1); binmode $fh1; print $fh1 $tmp; close $fh1;
-my ($fh2, $f2) = tempfile(SUFFIX => '.cct', UNLINK => 1); close $fh2;
-if ($plan =~ /^(busbau|gen):(.*)$/s) {   # Plan erst hier aus der Innenschaltung erzeugen: "busbau:OPTIONEN" (lw-busbau) bzw. "gen:SKRIPT OPTIONEN"
-  my ($art, @arg) = ($1, split ' ', $2); my $skript = $art eq 'busbau' ? "$FindBin::Bin/lw-busbau.pl" : shift @arg;
-  my ($fh3, $f3) = tempfile(SUFFIX => '.txt', UNLINK => 1); close $fh3;
-  system($^X, $skript, $f1, $f2, @arg, '--plan', $f3, '--plan-only', 1) == 0 or die "Plan-Erzeugung fehlgeschlagen\n"; $plan = $f3 }
-system($^X, "$FindBin::Bin/lw-build.pl", $f1, $plan, $f2) == 0 or die "lw-build fehlgeschlagen\n";
+my $m     = LWcct::load($in);
+my $type  = LWcct::type_named($m, $name) or die "Typ '$name' nicht gefunden\n";
+my $inner = LWcct::kid($type->{node}, 'E') or die "Typ '$name' enthaelt keine Schaltung\n";
+my $top   = LWcct::circuit_entry($m);
 
-# 2. Ergebnis zurueckspielen
-my $m2 = LWcct::load($f2); my $r2 = $m2->{raw};
-my $F2 = $m2->{root}{kids}[0]; my ($newE) = grep { $_->{tag} eq 'E' } @{ $F2->{kids} };
-my $newtxt = LWcct::raw($m2, $newE);
-my ($t2) = grep { $_->{name} eq $typ } values %{ $m2->{types} }; my $tE2 = LWcct::kid($t2->{node}, 'E');
-# alte oberste Schaltung, ohne Instanzkopien des Typs
-my $top = LWcct::raw($m, $topE); my @cut;
-for my $d (values %{ $m->{top}{dev} }) { next unless $d->{type} eq $t->{key}; my $e = LWcct::kid($d->{node}, 'E') or next; push @cut, [ $e->{start} - $topE->{start}, $e->{end} - $e->{start} ] }
-substr($top, $_->[0], $_->[1]) = '' for sort { $b->[0] <=> $a->[0] } @cut;
-die "Reihenfolge unerwartet\n" unless $tE2->{end} <= $newE->{start};
-substr($r2, $newE->{start}, $newE->{end} - $newE->{start}) = $top;      # hinten zuerst
-substr($r2, $tE2->{start}, $tE2->{end} - $tE2->{start}) = $newtxt;
-open my $o, '>:raw', $out or die "$out: $!\n"; print $o $r2; close $o;
-printf "geschrieben: %s  (Unterschaltung %s neu, %d Instanzkopie(n) entfernt)\n", $out, $typ, scalar @cut;
-system($^X, "$FindBin::Bin/lw-check.pl", $out, '--all');
+# 1. Hilfsdatei, in der die Innenschaltung oberste Ebene ist, mit dem Bauplan aendern
+my $work = LWcct::temp_file('.cct', LWcct::apply_edits($m->{raw}, LWcct::replace_node($top, LWcct::raw($m, $inner))));
+my $built = LWcct::temp_file('.cct');
+$plan = generated_plan($1, split ' ', $2) if $plan =~ /^(busbau|gen):(.*)$/s;
+LWcct::run_tool('lw-build.pl', $work, $plan, $built);
+
+# 2. Ergebnis in die Typdefinition, alte oberste Ebene wieder nach oben (ohne Instanzkopien des Typs)
+my $result = LWcct::load($built);
+my @copies = LWcct::drop_instance_copies($type->{key}, $m->{top});
+my $old_top = LWcct::apply_edits(LWcct::raw($m, $top), map { [ $_->[0] - $top->{start}, @$_[ 1, 2 ] ] } @copies);
+my $new_top = LWcct::circuit_entry($result);
+LWcct::save($out, LWcct::apply_edits($result->{raw},
+  LWcct::replace_node($new_top, $old_top),
+  LWcct::replace_node(LWcct::kid(LWcct::type_named($result, $name)->{node}, 'E'), LWcct::raw($result, $new_top))));
+printf "geschrieben: %s  (Unterschaltung %s neu, %d Instanzkopie(n) entfernt)\n", $out, $name, scalar @copies;
+system $^X, "$FindBin::Bin/lw-check.pl", $out, '--all';    # nur Hinweise, der Exit-Code zaehlt nicht
+
+sub generated_plan {
+  my ($kind, @args) = @_;
+  my $script = $kind eq 'busbau' ? "$FindBin::Bin/lw-busbau.pl" : shift @args;
+  my $file   = LWcct::temp_file('.txt');
+  system($^X, $script, $work, $built, @args, '--plan', $file, '--plan-only', 1) == 0 or die "Plan-Erzeugung fehlgeschlagen\n";
+  return $file;
+}
