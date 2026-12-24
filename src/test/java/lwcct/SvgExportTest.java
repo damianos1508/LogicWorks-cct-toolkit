@@ -65,6 +65,13 @@ class SvgExportTest {
         assertTrue(svg.contains(">carry<"));
     }
 
+    @Test
+    void controlCharactersInNamesKeepTheXmlValid() throws Exception {
+        Cct c = Fixtures.load("Halbaddierer.cct");
+        c.top().devices().get(2).nameNode().setStr("a\1b\u0085c");
+        assertTrue(xml(SvgExport.toSvg(c, Cct.parse(c.toBytes()).top())).getDocumentElement().getTextContent().contains("a b"));
+    }
+
     static Element text(Document d, String content) {
         NodeList ts = d.getElementsByTagName("text");
         for (int i = 0; i < ts.getLength(); i++) if (ts.item(i).getTextContent().equals(content)) return (Element) ts.item(i);

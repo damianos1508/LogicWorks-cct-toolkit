@@ -52,7 +52,7 @@ class SymbolTest {
         Cct c = Fixtures.load("Volladdierer.cct");
         Cct.Device d = c.top().device("5");
         assertEquals("A", d.orientation());
-        assertArrayEquals(new int[] {-1, 0, 0, 1, 2660 + 280, -1330}, c.placement(d));
+        assertEquals(new Cct.Placement(-1, 0, 0, 1, 2660 + 280, -1330), c.placement(d));
     }
 
     /** Every pin stub's inner end must be the placed pin point, on all levels: all eight orientation codes appear in the corpus. */

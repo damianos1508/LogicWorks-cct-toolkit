@@ -2,6 +2,7 @@ package lwcct;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -15,8 +16,9 @@ import java.util.regex.Pattern;
 public final class Node {
     private static final Pattern BLOB = Pattern.compile("^([0-9A-F]+) ");
     private static final Pattern LIB_BLOB = Pattern.compile("^([0-9A-F]+)\"");
-    static final int MAX_DEPTH = 1000;
     private static final Pattern STRING = Pattern.compile("^( ?)([0-9A-F]+) \"");
+    // real files nest under 20 deep; the writer and the model recurse, so stop absurd input here
+    private static final int MAX_DEPTH = 1000;
 
     /** Tag byte; {@code '\0'} for the document root, which has no parentheses. */
     public final char tag;
@@ -49,7 +51,6 @@ public final class Node {
                 cur.parts.add(n);
                 pos = n.readPayload(s, pos + 2);
                 stack.add(n);
-                // real files nest under 20 deep; the writer and the model recurse, so stop absurd input here
                 if (stack.size() > MAX_DEPTH) throw new CctFormatException("zu tief verschachtelt (ueber " + MAX_DEPTH + " Ebenen)", pos);
             } else if (c == ')') {
                 if (stack.size() == 1) throw new CctFormatException("')' ohne passende '('", pos);
@@ -146,7 +147,7 @@ public final class Node {
     /** The atoms as hex numbers, e.g. coordinates {@code (W8C -46)}. */
     public int[] ints() {
         String a = atoms();
-        return a.isEmpty() ? new int[0] : java.util.Arrays.stream(a.split("\\s+")).mapToInt(Node::hex).toArray();
+        return a.isEmpty() ? new int[0] : Arrays.stream(a.split("\\s+")).mapToInt(Node::hex).toArray();
     }
 
     /** Length-prefixed string or blob content, or null. */
@@ -162,6 +163,10 @@ public final class Node {
 
     /** LogicWorks number: hex, negative with leading "-". */
     public static int hex(String v) {
-        return v.startsWith("-") ? -Integer.parseInt(v.substring(1), 16) : Integer.parseInt(v, 16);
+        try {
+            return v.startsWith("-") ? -Integer.parseInt(v.substring(1), 16) : Integer.parseInt(v, 16);
+        } catch (NumberFormatException e) {
+            throw new CctFormatException("Keine Hexzahl: '" + v + "'");
+        }
     }
 }

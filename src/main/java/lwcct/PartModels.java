@@ -2,10 +2,13 @@ package lwcct;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.IntFunction;
+import java.util.regex.Pattern;
 
 /**
  * Verilog behaviour of the LogicWorks library parts used in practice. Each model follows the part's own
@@ -13,6 +16,9 @@ import java.util.function.IntFunction;
  * vectors, the rule is that of lw-sim and is marked as an assumption. See docs/FORMAT.md, section 3.1.
  */
 final class PartModels {
+    private static final String DELAY_ATTRIBUTE = "37";
+    private static final int MAX_ADDRESS_BITS = 24;   // far above any wizard part; keeps damaged files from asking for gigabytes
+
     private final Cct.Type t;
     private final Map<String, Cct.Pin> pins = new HashMap<>();
     private final Map<String, String> ids = new HashMap<>();
@@ -29,11 +35,14 @@ final class PartModels {
     /** Pin identifiers of a type, made unique within it. */
     static List<String> pinIds(Cct.Type t) {
         List<String> out = new ArrayList<>();
-        java.util.Set<String> seen = new java.util.HashSet<>();
+        Set<String> seen = new HashSet<>();
         for (Cct.Pin p : t.pins()) {
-            String i = VerilogExport.id(p.name());
-            if (!seen.add(i)) seen.add(i = VerilogExport.id(p.name() + "_" + p.number()));
-            out.add(i);
+            String id = VerilogExport.id(p.name());
+            if (!seen.add(id)) {
+                id = VerilogExport.id(p.name() + "_" + p.number());
+                seen.add(id);
+            }
+            out.add(id);
         }
         return out;
     }
@@ -56,7 +65,7 @@ final class PartModels {
         if (n.matches("Buffer-\\d+ T\\.S\\.")) return m.tristate();
         if (n.equals("TSBUF4") && m.has("PIN9")) return m.tsbuf4();
         if (n.equals("Clock")) return m.clock();
-        if (n.equals("Binary Switch") || n.startsWith("Hex Keyboard")) return m.source();
+        if (isSource(t)) return m.source();
         if (m.has("/WE", "DI0", "DO0", "A0")) return m.ram();
         if (m.has("In0") && t.node() != null && t.node().kid('e') != null) return m.prom();
         return null;
@@ -67,31 +76,29 @@ final class PartModels {
      * attribute, start level of switches and keyboards from the saved levels of their nets.
      */
     static String params(Cct.Type t, Cct.Device d, IntFunction<Integer> pinLevel) {
-        if (t.name().equals("Clock")) {
-            String a = attr(d, "37");
-            if (a != null && a.matches("\\d+,\\d+")) {
-                String[] hl = a.split(",");
-                return "#(.HIGH(" + hl[0] + "), .LOW(" + hl[1] + ")) ";
-            }
-            return "";
-        }
-        if (!t.name().equals("Binary Switch") && !t.name().startsWith("Hex Keyboard")) return "";
-        List<Cct.Pin> q = new PartModels(t).bus("Q");
-        StringBuilder bits = new StringBuilder();
-        for (Cct.Pin p : q) {   // MSB first
-            Integer lv = pinLevel.apply(p.number());
-            bits.append(lv == null ? "z" : lv.toString());
-        }
-        return bits.indexOf("0") < 0 && bits.indexOf("1") < 0 ? "" : "#(.INIT(" + q.size() + "'b" + bits + ")) ";
+        if (t.name().equals("Clock")) return clockTimes(d.attribute(DELAY_ATTRIBUTE));
+        if (isSource(t)) return startLevel(new PartModels(t).bus("Q"), pinLevel);
+        return "";
     }
 
-    /** Device attribute value by attribute id (hex, e.g. "37" = Delay.Dev), or null. */
-    static String attr(Cct.Device d, String id) {
-        for (Node a : d.node().kids('\u0083')) {
-            Node k = a.kid('\u0084');
-            if (k != null && k.atoms().equals(id) && a.kid('g') != null) return a.kid('g').str();
+    private static String clockTimes(String delay) {
+        if (delay == null || !delay.matches("\\d+,\\d+")) return "";
+        String[] highLow = delay.split(",");
+        return "#(.HIGH(" + highLow[0] + "), .LOW(" + highLow[1] + ")) ";
+    }
+
+    private static String startLevel(List<Cct.Pin> msbFirst, IntFunction<Integer> pinLevel) {
+        StringBuilder bits = new StringBuilder();
+        for (Cct.Pin p : msbFirst) {
+            Integer level = pinLevel.apply(p.number());
+            bits.append(level == null ? "z" : level.toString());
         }
-        return null;
+        boolean neverSet = bits.toString().matches("z*");
+        return neverSet ? "" : "#(.INIT(" + msbFirst.size() + "'b" + bits + ")) ";
+    }
+
+    private static boolean isSource(Cct.Type t) {
+        return t.name().equals("Binary Switch") || t.name().startsWith("Hex Keyboard");
     }
 
     // ------------------------------------------------------------------ helpers
@@ -117,11 +124,12 @@ final class PartModels {
 
     /** Pins PREFIX0..PREFIXn, highest index first. */
     private List<Cct.Pin> bus(String prefix) {
-        TreeMap<Integer, Cct.Pin> m = new TreeMap<>();
+        Pattern numbered = Pattern.compile(Pattern.quote(prefix) + "\\d{1,6}");
+        TreeMap<Integer, Cct.Pin> byIndex = new TreeMap<>();
         for (Cct.Pin p : t.pins())
-            if (p.name().matches(java.util.regex.Pattern.quote(prefix) + "\\d+"))
-                m.put(Integer.parseInt(p.name().substring(prefix.length())), p);
-        return new ArrayList<>(m.descendingMap().values());
+            if (numbered.matcher(p.name()).matches())
+                byIndex.put(Integer.parseInt(p.name().substring(prefix.length())), p);
+        return new ArrayList<>(byIndex.descendingMap().values());
     }
 
     private String cat(List<Cct.Pin> l) {
@@ -158,7 +166,8 @@ final class PartModels {
                 + "  always @(posedge " + id("C") + edge + id(rn) + edge + id(sn) + ")\n"
                 + "    if (" + r + " || " + s + ") state <= " + s + ";\n"
                 + "    else case ({" + id("J") + ", " + id("K") + "})\n"
-                + "      2'b10: state <= 1'b1;\n      2'b01: state <= 1'b0;\n      2'b11: state <= ~state;\n      default: ;\n    endcase\n"
+                + "      2'b10: state <= 1'b1;\n      2'b01: state <= 1'b0;\n"
+                + "      2'b11: state <= ~state;\n      default: ;\n    endcase\n"
                 + "  assign " + id("Q") + " = state;\n";
         if (has("Q/")) sb += "  assign " + id("Q/") + " = (" + r + " && " + s + ") ? 1'b1 : ~state;\n";
         return sb;
@@ -221,12 +230,9 @@ final class PartModels {
         List<Cct.Pin> d = bus(k + "D"), s = bus("S");
         String q = id(k + "Q");
         if (d.isEmpty() || s.isEmpty() || q == null) return null;
-        String sel = cat(d) + "[" + cat(s) + "]";
-        // a vector select needs a named vector in Verilog-2001
-        String w = "_d" + k;
-        String decl = "  wire [" + (d.size() - 1) + ":0] " + w + " = " + cat(d) + ";\n";
-        sel = w + "[" + cat(s) + "]";
-        return decl + "  assign " + q + " = " + (has("EN") ? "(" + active("EN") + ") ? " + sel + " : " + off : sel) + ";\n";
+        String vector = "_d" + k;   // a vector select needs a named vector in Verilog-2001
+        String sel = vector + "[" + cat(s) + "]";
+        return "  wire [" + (d.size() - 1) + ":0] " + vector + " = " + cat(d) + ";\n  assign " + q + " = " + (has("EN") ? "(" + active("EN") + ") ? " + sel + " : " + off : sel) + ";\n";
     }
 
     private String muxSections() {
@@ -286,6 +292,7 @@ final class PartModels {
     /** Wizard RAM: writes DI to A while /WE = 0 (level-sensitive), DO = word at A. */
     private String ram() {
         List<Cct.Pin> a = bus("A"), di = bus("DI"), dout = bus("DO");
+        if (a.size() > MAX_ADDRESS_BITS) return null;
         // shortcut: /CE0 and /OE are ignored, as in lw-sim; model them once a design depends on them
         return "  reg [" + (di.size() - 1) + ":0] mem [0:" + ((1 << a.size()) - 1) + "];\n"
                 + "  always @* if (!" + id("/WE") + ") mem[" + cat(a) + "] = " + cat(di) + ";\n"
@@ -301,21 +308,22 @@ final class PartModels {
         List<Cct.Pin> out = t.pins().stream().filter(Cct.Pin::isOutput).toList();
         Node r = t.node().kid('e').kid('r');
         String blob = r == null ? null : r.str();
-        int words = 1 << in.size(), len = Math.max(1, words / 8);
-        if (blob == null || blob.length() < 8 + 2 * len * out.size()) return null;
+        if (blob == null || in.size() > MAX_ADDRESS_BITS) return null;
+        int words = 1 << in.size(), maskLength = Math.max(1, words / 8);
+        if (blob.length() < 8 + 2L * maskLength * out.size()) return null;
         StringBuilder sb = new StringBuilder("  reg [" + (out.size() - 1) + ":0] rom [0:" + (words - 1) + "];\n  initial begin\n");
         for (int a = 0; a < words; a++) {
-            StringBuilder w = new StringBuilder();
+            StringBuilder bits = new StringBuilder();
             for (int j = out.size() - 1; j >= 0; j--) {
-                int base = 8 + 2 * len * j;
-                boolean val = (blob.charAt(base + a / 8) >> (a % 8) & 1) != 0;
-                boolean unk = (blob.charAt(base + len + a / 8) >> (a % 8) & 1) != 0;
-                w.append(unk ? 'x' : val ? '1' : '0');
+                int values = 8 + 2 * maskLength * j, unknowns = values + maskLength;
+                bits.append(bit(blob, unknowns, a) ? 'x' : bit(blob, values, a) ? '1' : '0');
             }
-            sb.append("    rom[").append(a).append("] = ").append(out.size()).append("'b").append(w).append(";\n");
+            sb.append("    rom[").append(a).append("] = ").append(out.size()).append("'b").append(bits).append(";\n");
         }
-        List<Cct.Pin> outsMsbFirst = new ArrayList<>(out);
-        java.util.Collections.reverse(outsMsbFirst);
-        return sb.append("  end\n  assign ").append(cat(outsMsbFirst)).append(" = rom[").append(cat(in)).append("];\n").toString();
+        return sb.append("  end\n  assign ").append(cat(out.reversed())).append(" = rom[").append(cat(in)).append("];\n").toString();
+    }
+
+    private static boolean bit(String blob, int maskStart, int address) {
+        return (blob.charAt(maskStart + address / 8) >> (address % 8) & 1) != 0;
     }
 }

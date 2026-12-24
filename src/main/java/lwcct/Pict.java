@@ -2,70 +2,86 @@ package lwcct;
 
 /**
  * Part symbol of a type: the QuickDraw version-1 PICT in {@code (c(r ..))}, drawn as SVG elements in type
- * coordinates (1 PICT pixel = 14 units, origin = top left of the type's frame {@code (\x9B ..)}, where the pin
- * points are measured from). See docs/FORMAT.md, sections 3.4 and 4.1.
+ * coordinates (1 PICT pixel = 14 units, origin = top left of the picture frame, where the pin points are
+ * measured from). See docs/FORMAT.md, sections 3.4 and 4.1.
  */
 final class Pict {
-    static final int SCALE = 14;
+    private static final int SCALE = 14;
+    private static final int HEADER_LENGTH = 10;   // size word, picFrame
 
-    private final String s;
-    private final int ox, oy;
-    private int pos, penH, penV, fontSize = 9;
-    private boolean fillWhite = true, penWhite, bold;   // pattern all zero = white: LogicWorks paints white with it
-    private int[] lastRect, lastPoly;
-    private int ovW, ovH;
+    // drawing verbs, the low three bits of the shape opcodes
+    private static final int FRAME = 0, PAINT = 1, ERASE = 2, FILL = 4;
+    // shape families, the high four bits of the shape opcodes
+    private static final int RECT = 0x30, ROUND_RECT = 0x40, OVAL = 0x50, ARC = 0x60, POLYGON = 0x70, REGION = 0x80;
+    private static final int SAME_SHAPE = 8;       // opcode bit: use the previous rectangle or polygon again
+
+    private static final int LOGICWORKS_COMMENT = 0x0F9B;
+    private static final int ALIGN_CENTRE = 2, ALIGN_RIGHT = 3;
+
+    private final String data;
+    private final int originX, originY;
     private final StringBuilder out = new StringBuilder();
+    private int pos = HEADER_LENGTH;
 
-    private Pict(String s, int ox, int oy) {
-        this.s = s;
-        this.ox = ox;
-        this.oy = oy;
-    }
+    private int penH, penV;
+    private int fontSize = 9;
+    private boolean bold;
+    private boolean fillWhite = true, penWhite;   // pattern all zero = white: LogicWorks paints white with it
+    private int[] lastRect, lastPolygon;
+    private int cornerWidth, cornerHeight;
 
-    private static String blob(Cct.Type t) {
-        Node c = t.node() == null ? null : t.node().kid('c');
-        return c == null || c.kid('r') == null ? null : c.kid('r').str();
+    /**
+     * The origin is the picture's own frame, which LogicWorks puts at the top left of the part box. The type's
+     * (\x9B) record is only the gate body (without blank rows and pin lines): taking it put AND/OR/XOR 42..56 units
+     * too high.
+     */
+    private Pict(String data) {
+        this.data = data;
+        this.originX = u16(data, 4) * SCALE;
+        this.originY = u16(data, 2) * SCALE;
     }
 
     /** picFrame in type coordinates {left, top, right, bottom}, or null without a picture. */
-    static int[] frame(Cct.Type t) {
-        String b = blob(t);
-        if (b == null || b.length() < 10) return null;
-        int[] o = origin(t, b);
-        return new int[] {u16(b, 4) * SCALE - o[0], u16(b, 2) * SCALE - o[1], u16(b, 8) * SCALE - o[0], u16(b, 6) * SCALE - o[1]};
+    static int[] frame(Cct.Type type) {
+        String data = picture(type);
+        if (data == null) return null;
+        return new int[] {0, 0, (u16(data, 8) - u16(data, 4)) * SCALE, (u16(data, 6) - u16(data, 2)) * SCALE};
     }
 
-    /**
-     * Type origin: the picture's own frame, which LogicWorks puts at the top left of the part box. The type's (\x9B)
-     * record is only the gate body (without blank rows and pin lines): taking it put AND/OR/XOR 42..56 units too high.
-     */
-    private static int[] origin(Cct.Type t, String b) {
-        return new int[] {u16(b, 4) * SCALE, u16(b, 2) * SCALE};
+    /** SVG elements of the symbol, or null if the type has no picture or one that cannot be read completely. */
+    static String toSvg(Cct.Type type) {
+        String data = picture(type);
+        if (data == null) return null;
+        Pict pict = new Pict(data);
+        try {
+            return pict.drawAll() ? pict.out.toString() : null;
+        } catch (StringIndexOutOfBoundsException e) {   // truncated picture: the caller draws a box instead
+            return null;
+        }
     }
 
-    /** SVG elements of the symbol, or null if the type has no picture or it uses an opcode not handled here. */
-    static String toSvg(Cct.Type t) {
-        String b = blob(t);
-        if (b == null || b.length() < 12) return null;
-        int[] o = origin(t, b);
-        Pict p = new Pict(b, o[0], o[1]);
-        return p.run() ? p.out.toString() : null;
+    private static String picture(Cct.Type type) {
+        Node c = type.node() == null ? null : type.node().kid('c');
+        Node blob = c == null ? null : c.kid('r');
+        return blob == null || blob.str() == null || blob.str().length() < HEADER_LENGTH ? null : blob.str();
     }
 
-    private static int u16(String b, int i) {
-        return b.charAt(i) << 8 | b.charAt(i + 1);
+    // ------------------------------------------------------------------ reading
+
+    private static int u16(String data, int at) {
+        return data.charAt(at) << 8 | data.charAt(at + 1);
     }
 
     private int u8() {
-        return s.charAt(pos++);
+        return data.charAt(pos++);
     }
 
     private int s8() {
-        return (byte) s.charAt(pos++);
+        return (byte) data.charAt(pos++);
     }
 
     private int u16() {
-        int v = u16(s, pos);
+        int v = u16(data, pos);
         pos += 2;
         return v;
     }
@@ -74,12 +90,10 @@ final class Pict {
         return (short) u16();
     }
 
-    private int x(int h) {
-        return h * SCALE - ox;
-    }
-
-    private int y(int v) {
-        return v * SCALE - oy;
+    private String string(int length) {
+        String s = data.substring(pos, pos + length);
+        pos += length;
+        return s;
     }
 
     /** QuickDraw rect top, left, bottom, right -> {x0, y0, x1, y1}. */
@@ -88,125 +102,100 @@ final class Pict {
         return new int[] {x(left), y(top), x(right), y(bottom)};
     }
 
-    private boolean run() {
-        pos = 10;   // size word, picFrame
+    /** Eight bytes; all zero = white. */
+    private boolean patternIsWhite() {
+        boolean white = true;
+        for (int i = 0; i < 8; i++) white &= u8() == 0;
+        return white;
+    }
+
+    private int x(int h) {
+        return h * SCALE - originX;
+    }
+
+    private int y(int v) {
+        return v * SCALE - originY;
+    }
+
+    // ------------------------------------------------------------------ opcodes
+
+    private boolean drawAll() {
         if (u8() != 0x11 || u8() != 0x01) return false;   // version 1 only
-        while (pos < s.length()) {
-            int op = u8();
-            if (op == 0xFF) return true;
-            if (!op(op)) return false;
+        while (pos < data.length()) {
+            int opcode = u8();
+            if (opcode == 0xFF) return true;
+            if (!execute(opcode)) return false;
         }
         return false;   // no end opcode
     }
 
-    private boolean op(int op) {
-        switch (op) {
-            case 0x00 -> { }
-            case 0x01, 0x70, 0x71, 0x72, 0x73, 0x74, 0x80, 0x81, 0x82, 0x83, 0x84 -> {   // region or polygon
-                int start = pos, size = u16();
-                if (op >= 0x70 && op <= 0x74) {
-                    pos += 8;
-                    int n = (size - 10) / 4;
-                    lastPoly = new int[2 * n];
-                    for (int i = 0; i < n; i++) {
-                        int v = s16(), h = s16();
-                        lastPoly[2 * i] = x(h);
-                        lastPoly[2 * i + 1] = y(v);
-                    }
-                    poly(op & 7);
-                }
-                pos = start + size;
-            }
-            case 0x02, 0x10 -> pos += 8;
-            case 0x09 -> penWhite = white();
-            case 0x0A -> fillWhite = white();
-            case 0x03, 0x05, 0x08, 0x15, 0x16 -> pos += 2;
-            case 0x04 -> bold = (u8() & 1) != 0;   // TxFace, bit 0 = bold (title of subcircuit symbols)
-            case 0x06, 0x07, 0x0C, 0x0E, 0x0F -> pos += 4;
+    /** Draws or skips one opcode; false if it is unknown. */
+    private boolean execute(int opcode) {
+        if (opcode >= RECT && opcode < REGION) return shape(opcode & 0xF0, (opcode & SAME_SHAPE) != 0, opcode & 7);
+        switch (opcode) {
+            case 0x00 -> { }                                                // NOP
+            case 0x01, 0x80, 0x81, 0x82, 0x83, 0x84 -> pos += u16(data, pos);   // clip or region; the size counts itself
+            case 0x02, 0x10 -> pos += 8;                                    // background pattern, text ratio
+            case 0x03, 0x05, 0x08, 0x15, 0x16, 0xA0 -> pos += 2;            // font, modes, font fractions, short comment
+            case 0x04 -> bold = (u8() & 1) != 0;                            // title of subcircuit symbols
+            case 0x06, 0x07, 0x0C, 0x0E, 0x0F -> pos += 4;                  // extra space, pen size, origin, colours
+            case 0x09 -> penWhite = patternIsWhite();
+            case 0x0A -> fillWhite = patternIsWhite();
             case 0x0B -> {
-                ovH = s16() * SCALE;
-                ovW = s16() * SCALE;
+                cornerHeight = s16() * SCALE;
+                cornerWidth = s16() * SCALE;
             }
             case 0x0D -> fontSize = u16();
-            case 0x11 -> pos += 1;
-            case 0x20 -> {
-                int v = s16(), h = s16();
-                penV = s16();
-                penH = s16();
-                line(h, v, penH, penV);
-            }
-            case 0x21 -> {
-                int v = s16(), h = s16();
-                line(penH, penV, h, v);
-                penH = h;
-                penV = v;
-            }
-            case 0x22 -> {
-                int v = s16(), h = s16(), dh = s8(), dv = s8();
-                line(h, v, penH = h + dh, penV = v + dv);
-            }
-            case 0x23 -> {
-                int dh = s8(), dv = s8();
-                line(penH, penV, penH += dh, penV += dv);
-            }
-            case 0x28 -> {
-                penV = s16();
-                penH = s16();
-                text(x(penH), y(penV), "start", str(u8()));
-            }
-            case 0x29 -> {
-                penH += u8();
-                text(x(penH), y(penV), "start", str(u8()));
-            }
-            case 0x2A -> {
-                penV += u8();
-                text(x(penH), y(penV), "start", str(u8()));
-            }
-            case 0x2B -> {
-                penH += u8();
-                penV += u8();
-                text(x(penH), y(penV), "start", str(u8()));
-            }
+            case 0x11 -> pos += 1;                                          // version
+            case 0x20, 0x21, 0x22, 0x23 -> line(opcode);
+            case 0x28, 0x29, 0x2A, 0x2B -> text(opcode);
             case 0x2C -> {   // font id + Pascal string; the length word is sometimes wrong (Hex Keyboard: 10 for "Arial")
                 pos += 4;
-                int n = u8();
-                pos += n;
+                string(u8());
             }
-            case 0x2E -> {
-                int n = u16();   // not "pos += u16()": that would add to the old pos
-                pos += n;
-            }
-            case 0x30, 0x31, 0x32, 0x33, 0x34, 0x40, 0x41, 0x42, 0x43, 0x44, 0x50, 0x51, 0x52, 0x53, 0x54 -> {
-                lastRect = rect();
-                shape(op);
-            }
-            case 0x38, 0x39, 0x3A, 0x3B, 0x3C, 0x48, 0x49, 0x4A, 0x4B, 0x4C, 0x58, 0x59, 0x5A, 0x5B, 0x5C -> {
-                if (lastRect == null) return false;
-                shape(op);
-            }
-            case 0x60, 0x61, 0x62, 0x63, 0x64 -> {
-                lastRect = rect();
-                arc(op & 7, s16(), s16());
-            }
-            case 0x68, 0x69, 0x6A, 0x6B, 0x6C -> {
-                if (lastRect == null) return false;
-                arc(op & 7, s16(), s16());
-            }
-            case 0x78, 0x79, 0x7A, 0x7B, 0x7C -> {
-                if (lastPoly == null) return false;
-                poly(op & 7);
-            }
-            case 0xA0 -> pos += 2;
-            case 0xA1 -> {
-                int kind = u16(), size = u16(), start = pos;
-                if (kind == 0x0F9B && size >= 14 && s.startsWith("LOGK", pos)) label();
-                pos = start + size;
-            }
+            case 0x2E -> string(u16());                                     // glyph state
+            case 0xA1 -> longComment();
             default -> {
                 return false;
             }
         }
-        return pos <= s.length();
+        return pos <= data.length();
+    }
+
+    /** 0x20 line, 0x21 line from pen, 0x22 short line, 0x23 short line from pen. */
+    private void line(int opcode) {
+        if (opcode == 0x20 || opcode == 0x22) {
+            penV = s16();
+            penH = s16();
+        }
+        int fromH = penH, fromV = penV;
+        if (opcode == 0x20 || opcode == 0x21) {
+            penV = s16();
+            penH = s16();
+        } else {
+            penH += s8();
+            penV += s8();
+        }
+        // square caps: a QuickDraw line covers its end pixels too
+        out.append(String.format("<line x1=\"%d\" y1=\"%d\" x2=\"%d\" y2=\"%d\" stroke-linecap=\"square\"%s/>",
+                x(fromH), y(fromV), x(penH), y(penV), penWhite ? " stroke=\"#fff\"" : ""));
+    }
+
+    /** 0x28 text at a point, 0x29 / 0x2A / 0x2B text moved right / down / both from the last one. */
+    private void text(int opcode) {
+        if (opcode == 0x28) {
+            penV = s16();
+            penH = s16();
+        }
+        if (opcode == 0x29 || opcode == 0x2B) penH += u8();
+        if (opcode == 0x2A || opcode == 0x2B) penV += u8();
+        appendText(x(penH), y(penV), "", string(u8()));
+    }
+
+    private void longComment() {
+        int kind = u16(), size = u16(), start = pos;
+        if (kind == LOGICWORKS_COMMENT && size >= 14 && data.startsWith("LOGK", pos)) label();
+        pos = start + size;
     }
 
     /** LogicWorks text in a long comment: "LOGK", v, h, alignment (1 left, 2 centre, 3 right), flags, length, text. */
@@ -214,93 +203,117 @@ final class Pict {
         pos += 4;
         int v = s16(), h = s16(), align = u16();
         pos += 2;
-        String text = str(u16());
+        String anchor = switch (align) {
+            case ALIGN_RIGHT -> " text-anchor=\"end\"";
+            case ALIGN_CENTRE -> " text-anchor=\"middle\"";
+            default -> "";
+        };
         // LogicWorks centres pin names on v; the centred title hangs below v (checked on screen, HalbAddierer symbol)
-        text(x(h), y(v), align == 3 ? "end" : align == 2 ? "middle" : "start", align == 2 ? "text-before-edge" : "central", text);
+        String baseline = align == ALIGN_CENTRE ? "text-before-edge" : "central";
+        appendText(x(h), y(v), anchor + " dominant-baseline=\"" + baseline + "\"", string(u16()));
     }
 
-    private String str(int n) {
-        String t = s.substring(pos, Math.min(s.length(), pos + n));
-        pos += n;
-        return t;
+    private void appendText(int x, int y, String alignment, String text) {
+        out.append(String.format("<text x=\"%d\" y=\"%d\" font-size=\"%d\" fill=\"#000\" stroke=\"none\"%s%s>%s</text>",
+                x, y, fontSize * SCALE, alignment, bold ? " font-weight=\"bold\"" : "", SvgExport.escape(text)));
     }
 
-    /** verb: 0 frame, 1 paint, 2 erase, 3 invert, 4 fill. */
-    private boolean white() {
-        boolean zero = true;
-        for (int i = 0; i < 8; i++) zero &= u8() == 0;
-        return zero;
+    // ------------------------------------------------------------------ shapes
+
+    /** Reads the shape's own geometry (unless it reuses the last one) and draws it; false if it cannot be drawn. */
+    private boolean shape(int family, boolean same, int verb) {
+        if (verb > FILL) return false;
+        if (family == POLYGON) {
+            if (!same) lastPolygon = polygonPoints();
+            if (lastPolygon == null) return false;
+            polygon(style(verb), verb);
+            return pos <= data.length();
+        }
+        if (!same) lastRect = rect();
+        if (lastRect == null) return false;
+        if (family == ARC) {
+            int start = s16(), extent = s16();
+            arc(style(verb), verb, start, extent);
+        } else {
+            box(style(verb), verb, family);
+        }
+        return true;
     }
 
+    private int[] polygonPoints() {
+        int start = pos, size = u16();
+        pos += 8;   // bounding box
+        int[] points = new int[Math.max(0, (size - 10) / 4) * 2];
+        for (int i = 0; i < points.length; i += 2) {
+            int v = s16(), h = s16();
+            points[i] = x(h);
+            points[i + 1] = y(v);
+        }
+        pos = start + size;
+        return points;
+    }
+
+    /** SVG attributes for a verb, or null for invert, which has no equivalent on paper. */
     private String style(int verb) {
         return switch (verb) {
-            case 0 -> penWhite ? " fill=\"none\" stroke=\"#fff\"" : " fill=\"none\"";
-            case 1 -> penWhite ? " fill=\"#fff\" stroke=\"none\"" : " fill=\"#000\" stroke=\"none\"";
-            case 2 -> " fill=\"#fff\" stroke=\"none\"";
-            case 4 -> fillWhite ? " fill=\"#fff\" stroke=\"none\"" : " fill=\"#000\" stroke=\"none\"";
-            default -> null;   // invert: no equivalent on paper
+            case FRAME -> penWhite ? " fill=\"none\" stroke=\"#fff\"" : " fill=\"none\"";
+            case PAINT -> filled(penWhite);
+            case ERASE -> filled(true);
+            case FILL -> filled(fillWhite);
+            default -> null;
         };
     }
 
-    private void line(int h1, int v1, int h2, int v2) {
-        // square caps: a QuickDraw line covers its end pixels too
-        out.append(String.format("<line x1=\"%d\" y1=\"%d\" x2=\"%d\" y2=\"%d\" stroke-linecap=\"square\"%s/>", x(h1), y(v1), x(h2), y(v2),
-                penWhite ? " stroke=\"#fff\"" : ""));
+    private static String filled(boolean white) {
+        return " fill=\"" + (white ? "#fff" : "#000") + "\" stroke=\"none\"";
     }
 
-    private void shape(int op) {
-        String st = style(op & 7);
-        if (st == null) return;
-        int[] r = framed(op & 7);
-        int w = r[2] - r[0], h = r[3] - r[1];
-        if ((op & 0xF0) == 0x50)
-            out.append(String.format("<ellipse cx=\"%d\" cy=\"%d\" rx=\"%d\" ry=\"%d\"%s/>", r[0] + w / 2, r[1] + h / 2, w / 2, h / 2, st));
-        else
-            out.append(String.format("<rect x=\"%d\" y=\"%d\" width=\"%d\" height=\"%d\"%s%s/>", r[0], r[1], w, h,
-                    (op & 0xF0) == 0x40 ? String.format(" rx=\"%d\" ry=\"%d\"", ovW / 2, ovH / 2) : "", st));
+    private void box(String style, int verb, int family) {
+        if (style == null) return;
+        int[] r = outline(verb);
+        int width = r[2] - r[0], height = r[3] - r[1];
+        if (family == OVAL) {
+            out.append(String.format("<ellipse cx=\"%d\" cy=\"%d\" rx=\"%d\" ry=\"%d\"%s/>",
+                    r[0] + width / 2, r[1] + height / 2, width / 2, height / 2, style));
+            return;
+        }
+        String corners = family == ROUND_RECT ? String.format(" rx=\"%d\" ry=\"%d\"", cornerWidth / 2, cornerHeight / 2) : "";
+        out.append(String.format("<rect x=\"%d\" y=\"%d\" width=\"%d\" height=\"%d\"%s%s/>", r[0], r[1], width, height, corners, style));
     }
 
     /** QuickDraw arc: angle 0 = 12 o'clock, positive = clockwise. Frame = open arc, the others = pie wedge. */
-    private void arc(int verb, int start, int extent) {
-        String st = style(verb);
-        if (st == null) return;
-        int[] r = framed(verb);
+    private void arc(String style, int verb, int start, int extent) {
+        if (style == null) return;
+        int[] r = outline(verb);
         double cx = (r[0] + r[2]) / 2.0, cy = (r[1] + r[3]) / 2.0, rx = (r[2] - r[0]) / 2.0, ry = (r[3] - r[1]) / 2.0;
-        double a0 = Math.toRadians(start), a1 = Math.toRadians(start + extent);
-        String p0 = pt(cx + rx * Math.sin(a0), cy - ry * Math.cos(a0)), p1 = pt(cx + rx * Math.sin(a1), cy - ry * Math.cos(a1));
-        String a = "A" + pt(rx, ry) + " 0 " + (Math.abs(extent) > 180 ? 1 : 0) + " " + (extent > 0 ? 1 : 0) + " " + p1;
-        out.append("<path d=\"").append(verb == 0 ? "M" + p0 + " " + a : "M" + pt(cx, cy) + " L" + p0 + " " + a + " Z")
-                .append('"').append(st).append("/>");
+        double from = Math.toRadians(start), to = Math.toRadians(start + extent);
+        String first = pair(cx + rx * Math.sin(from), cy - ry * Math.cos(from));
+        String last = pair(cx + rx * Math.sin(to), cy - ry * Math.cos(to));
+        String curve = "A" + pair(rx, ry) + " 0 " + (Math.abs(extent) > 180 ? 1 : 0) + " " + (extent > 0 ? 1 : 0) + " " + last;
+        String path = verb == FRAME ? "M" + first + " " + curve : "M" + pair(cx, cy) + " L" + first + " " + curve + " Z";
+        out.append("<path d=\"").append(path).append('"').append(style).append("/>");
     }
 
     /**
      * A QuickDraw frame stays inside its rectangle while a line hangs right and down of its points; relative to the
      * lines the frame's centre line is therefore one pen pixel shorter to the right and bottom.
      */
-    private int[] framed(int verb) {
+    private int[] outline(int verb) {
         int[] r = lastRect;
-        return verb == 0 ? new int[] {r[0], r[1], r[2] - SCALE, r[3] - SCALE} : r;
+        return verb == FRAME ? new int[] {r[0], r[1], r[2] - SCALE, r[3] - SCALE} : r;
     }
 
-    private static String pt(double x, double y) {
+    private static String pair(double x, double y) {
         return Math.round(x) + " " + Math.round(y);
     }
 
-    private void poly(int verb) {
-        String st = style(verb);
-        if (st == null) return;
-        StringBuilder pts = new StringBuilder();
-        for (int i = 0; i < lastPoly.length; i += 2) pts.append(i == 0 ? "" : " ").append(lastPoly[i]).append(',').append(lastPoly[i + 1]);
-        out.append(verb == 0 ? "<polyline" : "<polygon").append(" points=\"").append(pts).append('"').append(st).append("/>");
-    }
-
-    private void text(int x, int y, String anchor, String t) {
-        text(x, y, anchor, null, t);
-    }
-
-    private void text(int x, int y, String anchor, String baseline, String t) {
-        out.append(String.format("<text x=\"%d\" y=\"%d\" font-size=\"%d\" fill=\"#000\" stroke=\"none\"%s%s%s>%s</text>", x, y, fontSize * SCALE,
-                anchor.equals("start") ? "" : " text-anchor=\"" + anchor + "\"",
-                baseline == null ? "" : " dominant-baseline=\"" + baseline + "\"", bold ? " font-weight=\"bold\"" : "", SvgExport.escape(t)));
+    private void polygon(String style, int verb) {
+        if (style == null) return;
+        StringBuilder points = new StringBuilder();
+        for (int i = 0; i < lastPolygon.length; i += 2) {
+            if (i > 0) points.append(' ');
+            points.append(lastPolygon[i]).append(',').append(lastPolygon[i + 1]);
+        }
+        out.append(verb == FRAME ? "<polyline" : "<polygon").append(" points=\"").append(points).append('"').append(style).append("/>");
     }
 }

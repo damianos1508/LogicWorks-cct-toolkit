@@ -2,6 +2,7 @@ package lwcct;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -22,5 +23,18 @@ class CheckTest {
         String s = bad.getFirst();
         assertTrue(s.startsWith("HalbAddierer: #4 [b] Port In Pin PIN1"), s);
         assertTrue(s.contains("statt"), s);
+    }
+
+    /** Two subcircuit types may carry the same name; neither may hide the other's findings. */
+    @Test
+    void checksEverySubcircuitEvenWithEqualNames() {
+        Cct c = Fixtures.load("Volladdierer_Port_versetzt.cct");
+        String record = new String(c.types().values().stream().filter(t -> c.circuitOf(t) != null).findFirst().orElseThrow()
+                .node().toBytes(), StandardCharsets.ISO_8859_1);
+        String twin = record.replaceFirst("\\(U[^)]*\\)", "(U7F 1)");
+        String file = new String(c.toBytes(), StandardCharsets.ISO_8859_1).replace(record, record + twin);
+        List<String> bad = Check.stubsOffPin(Cct.parse(file.getBytes(StandardCharsets.ISO_8859_1)));
+        assertEquals(2, bad.size(), bad.toString());
+        assertNotEquals(bad.getFirst(), bad.getLast(), "both levels must be told apart");
     }
 }

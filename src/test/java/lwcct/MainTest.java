@@ -70,6 +70,22 @@ class MainTest {
     }
 
     @Test
+    void noCommandOverwritesItsInput(@TempDir Path dir) throws Exception {
+        Path in = Files.copy(Path.of(ha()), dir.resolve("ein.cct"));
+        for (String command : new String[] {"write", "svg", "verilog"}) {
+            assertEquals(1, run(command, in.toString(), dir.resolve("./ein.cct").toString()), command);
+            assertArrayEquals(Files.readAllBytes(Path.of(ha())), Files.readAllBytes(in), command);
+        }
+        assertTrue(err.toString(StandardCharsets.UTF_8).contains("Eingabedatei wird nicht ueberschrieben"));
+    }
+
+    @Test
+    void outputFileIsRefusedWhereItWouldBeIgnored() {
+        assertEquals(2, run("info", ha(), "x.txt"));
+        assertEquals(2, run("check", ha(), "x.txt"));
+    }
+
+    @Test
     void svgWritesOneFilePerSubcircuitLevel(@TempDir Path dir) throws Exception {
         Path svg = dir.resolve("va.svg");
         assertEquals(0, run("svg", Fixtures.path("Volladdierer.cct").toString(), svg.toString()));

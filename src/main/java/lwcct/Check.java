@@ -1,9 +1,9 @@
 package lwcct;
 
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
+import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
+import java.util.Set;
 
 /** Drawing checks that LogicWorks itself does not make: a file can simulate fine and still look wrong. */
 public final class Check {
@@ -15,31 +15,34 @@ public final class Check {
      * symbol when a same-named type variant with the pin on the other side was used).
      * One line per stub: "LEVEL: #ID [NAME] TYPE Pin PIN: x,y statt x,y", LEVEL = "oben" or the subcircuit type.
      */
-    public static List<String> stubsOffPin(Cct c) {
-        Map<String, Cct.Circuit> levels = new LinkedHashMap<>();
-        levels.put("oben", c.top());
-        for (Cct.Type t : c.types().values()) {
-            Cct.Circuit inner = c.circuitOf(t);
-            if (inner != null) levels.put(t.name().isEmpty() ? "[" + t.key() + "]" : t.name(), inner);
+    public static List<String> stubsOffPin(Cct cct) {
+        List<String> findings = new ArrayList<>();
+        checkLevel(cct, cct.top(), "oben", findings);
+        Set<String> usedNames = new HashSet<>();
+        for (Cct.Type type : cct.types().values()) {
+            Cct.Circuit inner = cct.circuitOf(type);
+            if (inner == null) continue;
+            boolean unique = !type.name().isEmpty() && usedNames.add(type.name());
+            checkLevel(cct, inner, unique ? type.name() : type.name() + "[" + type.key() + "]", findings);
         }
-        List<String> bad = new ArrayList<>();
-        levels.forEach((level, ci) -> {
-            for (Cct.Net n : ci.nets())
-                for (Cct.Attach a : n.pins()) {
-                    Cct.Device d = ci.device(a.device());
-                    Cct.Type t = d == null ? null : c.typeOf(d);
-                    if (t == null || a.stub() == null || a.pin() > t.pins().size()) continue;
-                    Cct.Segment s = a.stub();
-                    boolean second = (s.flags() & 0x10) != 0;
-                    Cct.Pin p = t.pins().get(a.pin() - 1);
-                    int[] m = c.placement(d);
-                    int x = m[0] * p.x() + m[2] * p.y() + m[4], y = m[1] * p.x() + m[3] * p.y() + m[5];
-                    int bx = second ? s.x2() : s.x1(), by = second ? s.y2() : s.y1();
-                    if ((short) x != bx || (short) y != by)   // 16 bit: parts at the edge wrap around
-                        bad.add(level + ": #" + d.id() + (d.name() == null ? "" : " [" + d.name() + "]") + " " + t.name()
-                                + " Pin " + p.name() + ": " + x + "," + y + " statt " + bx + "," + by);
-                }
-        });
-        return bad;
+        return findings;
+    }
+
+    private static void checkLevel(Cct cct, Cct.Circuit circuit, String level, List<String> findings) {
+        for (Cct.Net net : circuit.nets()) {
+            for (Cct.Attach attach : net.pins()) {
+                Cct.Device device = circuit.device(attach.device());
+                Cct.Type type = device == null ? null : cct.typeOf(device);
+                Cct.Pin pin = type == null ? null : type.pin(attach.pin());
+                if (pin == null || attach.stub() == null) continue;
+                Cct.Point expected = cct.placement(device).apply(pin.x(), pin.y());
+                Cct.Point drawn = attach.stub().bodyEnd();
+                // 16 bit: parts at the edge wrap around
+                if ((short) expected.x() == drawn.x() && (short) expected.y() == drawn.y()) continue;
+                findings.add(level + ": #" + device.id() + (device.name() == null ? "" : " [" + device.name() + "]") + " "
+                        + type.name() + " Pin " + pin.name() + ": " + expected.x() + "," + expected.y()
+                        + " statt " + drawn.x() + "," + drawn.y());
+            }
+        }
     }
 }

@@ -6,10 +6,15 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /** Command line: lwcct info|check|write|svg|verilog DATEI.cct [AUSGABE] */
 public final class Main {
+    private static final int OK = 0, FAILED = 1, BAD_CALL = 2;
+
     private static final String USAGE = """
             Aufruf: java -jar lwcct.jar <befehl> DATEI.cct [AUSGABE]
               info    DATEI.cct          Typen, Bauteile, Netze und Busse anzeigen
@@ -26,44 +31,59 @@ public final class Main {
     }
 
     static int run(String[] args, PrintStream out, PrintStream err) {
-        if (args.length < 2 || args.length > 3 || !args[0].matches("info|check|write|svg|verilog")
-                || (args[0].equals("write") && args.length != 3)) {
+        if (!isValidCall(args)) {
             err.println(USAGE);
-            return 2;
+            return BAD_CALL;
         }
         Path in = Path.of(args[1]);
         Path target = args.length == 3 ? Path.of(args[2]) : null;
         try {
-            Cct cct = Cct.read(in);
-            switch (args[0]) {
-                case "info" -> info(cct, in, out);
-                case "check" -> {
-                    java.util.List<String> bad = Check.stubsOffPin(cct);
-                    bad.forEach(out::println);
-                    out.println(in.getFileName() + (bad.isEmpty() ? ": ok" : ": " + bad.size() + " Leitungsenden nicht am Pin"));
-                    return bad.isEmpty() ? 0 : 1;
-                }
-                case "write" -> {
-                    if (Files.exists(target) && Files.isSameFile(in, target)) {
-                        err.println("Die Eingabedatei wird nicht ueberschrieben: " + target);
-                        return 1;
-                    }
-                    cct.write(target);
-                }
-                case "svg" -> {
-                    emit(SvgExport.toSvg(cct, cct.top()), target, out);
-                    if (target != null) svgLevels(cct, target, out);
-                }
-                default -> emit(VerilogExport.toVerilog(cct, in.getFileName().toString().replaceFirst("\\.[^.]*$", "")), target, out);
+            if (target != null && Files.exists(target) && Files.isSameFile(in, target)) {
+                err.println("Die Eingabedatei wird nicht ueberschrieben: " + target);
+                return FAILED;
             }
-            return 0;
+            return execute(args[0], in, target, out);
         } catch (NoSuchFileException e) {   // its message is only the path
             err.println(e.getFile() + ": nicht gefunden");
-            return 1;
         } catch (IOException | RuntimeException e) {
             err.println(in + ": " + (Files.isDirectory(in) ? "ist ein Ordner, keine Datei" : e.getMessage()));
-            return 1;
         }
+        return FAILED;
+    }
+
+    private static boolean isValidCall(String[] args) {
+        if (args.length == 0) return false;
+        return switch (args[0]) {
+            case "info", "check" -> args.length == 2;
+            case "write" -> args.length == 3;
+            case "svg", "verilog" -> args.length == 2 || args.length == 3;
+            default -> false;
+        };
+    }
+
+    private static int execute(String command, Path in, Path target, PrintStream out) throws IOException {
+        Cct cct = Cct.read(in);
+        switch (command) {
+            case "info" -> info(cct, in, out);
+            case "check" -> {
+                return check(cct, in, out);
+            }
+            case "write" -> cct.write(target);
+            case "svg" -> {
+                emit(SvgExport.toSvg(cct, cct.top()), target, out);
+                if (target != null) svgLevels(cct, target, out);
+            }
+            case "verilog" -> emit(VerilogExport.toVerilog(cct, in.getFileName().toString().replaceFirst("\\.[^.]*$", "")), target, out);
+            default -> throw new IllegalArgumentException(command);
+        }
+        return OK;
+    }
+
+    private static int check(Cct cct, Path in, PrintStream out) {
+        List<String> findings = Check.stubsOffPin(cct);
+        findings.forEach(out::println);
+        out.println(in.getFileName() + (findings.isEmpty() ? ": ok" : ": " + findings.size() + " Leitungsenden nicht am Pin"));
+        return findings.isEmpty() ? OK : FAILED;
     }
 
     private static void emit(String text, Path target, PrintStream out) throws IOException {
@@ -74,15 +94,15 @@ public final class Main {
     /** One more file per subcircuit type next to X.svg: X.TYP.svg. */
     private static void svgLevels(Cct cct, Path target, PrintStream out) throws IOException {
         String base = target.getFileName().toString().replaceFirst("\\.svg$", "");
-        java.util.Set<String> used = new java.util.HashSet<>();
-        for (Cct.Type t : cct.types().values()) {
-            Cct.Circuit c = cct.circuitOf(t);
-            if (c == null) continue;
-            String name = (t.name().isEmpty() ? "typ" : t.name()).replaceAll("[^A-Za-z0-9_+-]", "_");
-            if (!used.add(name)) name += "_" + t.key().replace(' ', '_');
-            Path f = target.resolveSibling(base + "." + name + ".svg");
-            emit(SvgExport.toSvg(cct, c), f, out);
-            out.println(f);
+        Set<String> usedNames = new HashSet<>();
+        for (Cct.Type type : cct.types().values()) {
+            Cct.Circuit inner = cct.circuitOf(type);
+            if (inner == null) continue;
+            String name = (type.name().isEmpty() ? "typ" : type.name()).replaceAll("[^A-Za-z0-9_+-]", "_");
+            if (!usedNames.add(name)) name += "_" + type.key().replace(' ', '_');
+            Path file = target.resolveSibling(base + "." + name + ".svg");
+            emit(SvgExport.toSvg(cct, inner), file, out);
+            out.println(file);
         }
     }
 
@@ -91,37 +111,49 @@ public final class Main {
         out.printf("%s: %d Typen, %d Bauteile, %d Netze, %d Busse%n", file.getFileName(), cct.types().size(),
                 c.devices().size(), c.nets().size(), c.buses().size());
         out.println("Typen");
-        for (Cct.Type t : cct.types().values()) {
-            String pins = t.pins().stream().map(p -> p.name() + (p.isOutput() ? "(aus)" : "")).collect(Collectors.joining(" "));
-            out.printf("  [%s] %s%s: %s%n", t.key(), t.name().isEmpty() ? "(ohne Namen)" : t.name(),
-                    cct.circuitOf(t) != null ? " (Unterschaltung)" : "", pins);
-        }
+        cct.types().values().forEach(t -> out.println("  " + describe(cct, t)));
         out.println("Bauteile");
-        for (Cct.Device d : c.devices()) {
-            Cct.Type t = cct.typeOf(d);
-            out.printf("  #%s%s %s at (%d,%d)%s%n", d.id(), d.name() != null ? " [" + d.name() + "]" : "",
-                    t == null ? "?" + d.typeKey() : t.name(), d.x(), d.y(), d.orientation().isEmpty() ? "" : " I" + d.orientation());
-        }
+        c.devices().forEach(d -> out.println("  " + describe(cct, d)));
         out.println("Netze");
-        for (Cct.Net n : c.nets()) {
-            String pins = n.pins().stream().map(a -> pinRef(cct, c, a)).collect(Collectors.joining(" "));
-            out.printf("  N%s %s: %s%s%n", n.id(), n.name() == null ? "-" : n.name(), pins,
-                    n.level() == null ? "" : "  [Pegel " + n.level() + "]");
-        }
+        c.nets().forEach(n -> out.println("  " + describe(cct, c, n)));
         if (!c.buses().isEmpty()) out.println("Busse");
-        for (Cct.Bus b : c.buses()) {
-            String sigs = b.netIds().stream().map(id -> {
-                Cct.Net n = c.net(id);
-                return n == null || n.name() == null ? "N" + id : n.name();
-            }).collect(Collectors.joining(" "));
-            out.printf("  B%s %s: %s (%d Breakouts)%n", b.id(), b.name() == null ? "-" : b.name(), sigs, b.pins().size());
-        }
+        c.buses().forEach(b -> out.println("  " + describe(c, b)));
+    }
+
+    private static String describe(Cct cct, Cct.Type t) {
+        String pins = t.pins().stream().map(p -> p.name() + (p.isOutput() ? "(aus)" : "")).collect(Collectors.joining(" "));
+        return "[" + t.key() + "] " + (t.name().isEmpty() ? "(ohne Namen)" : t.name())
+                + (cct.circuitOf(t) != null ? " (Unterschaltung)" : "") + ": " + pins;
+    }
+
+    private static String describe(Cct cct, Cct.Device d) {
+        Cct.Type t = cct.typeOf(d);
+        return "#" + d.id() + (d.name() != null ? " [" + d.name() + "]" : "") + " " + (t == null ? "?" + d.typeKey() : t.name())
+                + " at (" + d.x() + "," + d.y() + ")" + (d.orientation().isEmpty() ? "" : " I" + d.orientation());
+    }
+
+    private static String describe(Cct cct, Cct.Circuit c, Cct.Net n) {
+        String pins = n.pins().stream().map(a -> pinRef(cct, c, a)).collect(Collectors.joining(" "));
+        return "N" + n.id() + " " + orDash(n.name()) + ": " + pins + (n.level() == null ? "" : "  [Pegel " + n.level() + "]");
+    }
+
+    private static String describe(Cct.Circuit c, Cct.Bus b) {
+        String signals = b.netIds().stream().map(id -> {
+            Cct.Net n = c.net(id);
+            return n == null || n.name() == null ? "N" + id : n.name();
+        }).collect(Collectors.joining(" "));
+        return "B" + b.id() + " " + orDash(b.name()) + ": " + signals + " (" + b.pins().size() + " Breakouts)";
+    }
+
+    private static String orDash(String name) {
+        return name == null ? "-" : name;
     }
 
     private static String pinRef(Cct cct, Cct.Circuit c, Cct.Attach a) {
         Cct.Device d = c.device(a.device());
         Cct.Type t = d == null ? null : cct.typeOf(d);
-        String pin = t != null && a.pin() <= t.pins().size() ? t.pins().get(a.pin() - 1).name() : "p" + a.pin();
-        return "#" + a.device() + (d != null && d.name() != null ? "[" + d.name() + "]" : "") + "." + pin;
+        Cct.Pin pin = t == null ? null : t.pin(a.pin());
+        return "#" + a.device() + (d != null && d.name() != null ? "[" + d.name() + "]" : "") + "."
+                + (pin == null ? "p" + a.pin() : pin.name());
     }
 }
