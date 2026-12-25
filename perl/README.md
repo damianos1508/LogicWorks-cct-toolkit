@@ -484,8 +484,8 @@ powershell -ExecutionPolicy Bypass -File perl\lw-click.ps1 -Real -File X.cct -Ou
 - **`lw-open-check`:** meldet `OK` oder `FEHLER` mit dem Text des Fehlerdialogs (Exit-Code 1). Erscheint die Datei nach
   46 s nicht im Fenster, ist das auch ein `FEHLER`.
 - **Drucker:** LogicWorks fragt beim Öffnen den Standarddrucker nach der Blattgröße und wartet, wenn er nicht antwortet.
-  Die Skripte brechen das Warten ab, das Öffnen dauert dann rund 10 s länger. Als Standarddrucker geht zum Beispiel
-  „Microsoft Print to PDF“ ohne Wartezeit.
+  Die Skripte brechen das Warten ab, sobald Windows es meldet (nach 4 bis 13 s). Mit einem erreichbaren Standarddrucker,
+  zum Beispiel „Microsoft Print to PDF“, entfällt das Warten.
 - **`lw-click`:**
   - führt Schritte aus: Klicks an Bildschirmpunkten, warten, dann ein Foto `<name>.png`,
   - Schalter reagieren nur mit `-Real`, also echten Mausklicks.

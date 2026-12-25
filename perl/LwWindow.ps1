@@ -130,23 +130,25 @@ $BM_CLICK = 0xF5
 
 $OpenTimeout = 40   # Sekunden, die eine Datei nach $Wait noch bekommt
 
-# Datei in einem neuen LogicWorks oeffnen und $Wait Sekunden warten -> Prozess. Danach ist die Datei offen oder ein
+# Datei in einem neuen LogicWorks oeffnen und $Wait Sekunden warten (nach einer Druckermeldung von vorn, denn erst
+# dann zeichnet LogicWorks) -> Prozess. Danach ist die Datei offen oder ein
 # Meldungsfenster da; sonst ist es ein Fehler.
 function Start-LogicWorks([string]$File, [int]$Wait) {
   # ohne diese Pruefung oeffnet LogicWorks ein leeres Fenster
   if (-not (Test-Path -LiteralPath $File -PathType Leaf)) { throw "Datei nicht gefunden: $File" }
   $path = (Resolve-Path -LiteralPath $File).ProviderPath
   $process = Start-Process -FilePath $LogicWorksExe -ArgumentList "`"$path`"" -PassThru
-  Start-Sleep $Wait
-  for ($second = 0; $second -le $OpenTimeout; $second++) {
+  $undisturbed = [Diagnostics.Stopwatch]::StartNew()
+  do {
+    Start-Sleep -Milliseconds 300
     $process.Refresh()
     if ($process.HasExited) { throw 'LogicWorks hat sich beim Oeffnen beendet' }
-    if (Skip-PrinterDialogs $process.Id) { Start-Sleep $Wait }   # erst jetzt zeichnet LogicWorks die Datei
+    if (Skip-PrinterDialogs $process.Id) { $undisturbed.Restart() }
+    if ($undisturbed.Elapsed.TotalSeconds -lt $Wait) { continue }
     if ((Get-DialogWindows $process.Id) -or (Test-FileShown $process.Id (Split-Path $path -Leaf))) { return $process }
-    Start-Sleep 1
-  }
+  } while ($undisturbed.Elapsed.TotalSeconds -lt $Wait + $OpenTimeout)
   Close-LogicWorks $process.Id
-  throw "LogicWorks hat die Datei nach $($Wait + $OpenTimeout) s nicht geoeffnet: $File"
+  throw "LogicWorks hat die Datei nach $($Wait + $OpenTimeout) s nicht geoeffnet (Standarddrucker erreichbar?): $File"
 }
 
 # Steht der Dateiname im Titel des Haupt- oder eines Unterfensters?
@@ -190,7 +192,7 @@ function Skip-PrinterDialogs([int]$ProcessId) {
     if (-not $dialogs) { break }
     $found = $true
     foreach ($dialog in $dialogs) { [void](Push-DialogButton $dialog '^&?(OK|Abbrechen|Cancel)$') }
-    Start-Sleep 1
+    Start-Sleep -Milliseconds 300
   }
   return $found
 }

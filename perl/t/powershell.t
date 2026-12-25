@@ -90,6 +90,26 @@ PS
   like $output, qr/^(\d+x\d+) von .*\b\1\b/m, 'echte Aufloesung';
 };
 
+# die Meldung kommt nach etwa 4 s; bis zum Ende von -Wait zu warten verschenkt Zeit, danach zeichnet LogicWorks erst
+subtest 'Druckermeldung wird sofort beendet, -Wait zaehlt danach' => sub {
+  my $script = put("$TMP/sofort.ps1", <<'PS');
+. "$($args[0])/LwWindow.ps1"
+$watch = [Diagnostics.Stopwatch]::StartNew()
+$skipped = -1
+function Start-Process { Get-Process -Id $PID }
+function Test-FileShown { $true }
+function Skip-PrinterDialogs {
+  if ($script:skipped -ge 0) { return $false }
+  $script:skipped = $watch.Elapsed.TotalSeconds
+  return $true
+}
+Set-Content "$PSScriptRoot/da.cct" 'x'
+[void](Start-LogicWorks "$PSScriptRoot/da.cct" 3)
+"sofort=$($skipped -lt 2) danach=$($watch.Elapsed.TotalSeconds - $skipped -ge 3)"
+PS
+  like powershell($script, windows_path($PERL)), qr/^sofort=True danach=True/m, 'Reihenfolge';
+};
+
 subtest 'nur LogicWorks wird geschlossen' => sub {
   my $script = put("$TMP/fremd.ps1", <<'PS');
 . "$($args[0])/LwWindow.ps1"
