@@ -1,7 +1,7 @@
 # LogicWorks 4 – Dateiformat `.cct` / `.clf`
 
-Diese Beschreibung ist durch Ausprobieren entstanden (Dateien erzeugen, in LogicWorks 4 öffnen, Verhalten
-beobachten, gespeicherte Dateien vergleichen), nicht aus einer Herstellerdoku. Jede Aussage ist markiert:
+Diese Beschreibung ist keine Herstellerdoku. Ihre Aussagen sind durch Ausprobieren überprüft (Dateien erzeugen, in
+LogicWorks 4 öffnen, Verhalten beobachten, gespeicherte Dateien vergleichen) oder als Annahme markiert:
 
 - **[geprüft]** – im Korpus nachgezählt oder in LogicWorks ausprobiert,
 - **[Test]** – durch einen Test in diesem Repo abgesichert (Klasse in Klammern),
