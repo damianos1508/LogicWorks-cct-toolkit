@@ -77,6 +77,19 @@ PS
   like powershell($script, windows_path($PERL)), qr/^True 1,3 False/m, 'Fehlerdialog bleibt';
 };
 
+# bei Windows-Skalierung (z. B. 125 %) fehlte frueher der rechte und untere Rand
+subtest 'Foto zeigt den ganzen Bildschirm' => sub {
+  my $script = put("$TMP/bildschirm.ps1", <<'PS');
+. "$($args[0])/LwWindow.ps1"
+$size = Get-ScreenSize
+$screens = Get-CimInstance Win32_VideoController | ForEach-Object { "$($_.CurrentHorizontalResolution)x$($_.CurrentVerticalResolution)" }
+"$($size.Width)x$($size.Height) von $screens"
+PS
+  my $output = powershell($script, windows_path($PERL));
+  plan skip_all => 'kein Bildschirm' if $output !~ /von .*\dx\d/;
+  like $output, qr/^(\d+x\d+) von .*\b\1\b/m, 'echte Aufloesung';
+};
+
 subtest 'nur LogicWorks wird geschlossen' => sub {
   my $script = put("$TMP/fremd.ps1", <<'PS');
 . "$($args[0])/LwWindow.ps1"

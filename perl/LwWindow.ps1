@@ -89,7 +89,7 @@ public static class LwWindow {
   }
 
   // Koordinaten des Bildschirmfotos -> Koordinaten der Maus (Windows-Skalierung, z. B. 125 %)
-  static double Scale() {
+  public static double Scale() {
     IntPtr dc = GetDC(IntPtr.Zero);
     double scale = (double)GetDeviceCaps(dc, DESKTOPHORZRES) / GetDeviceCaps(dc, HORZRES);
     ReleaseDC(IntPtr.Zero, dc);
@@ -217,11 +217,18 @@ function Save-Bitmap([System.Drawing.Bitmap]$Bitmap, [string]$Png) {
   $Bitmap.Dispose()
 }
 
-function Save-Screen([string]$Png) {
+# Hauptbildschirm in echten Bildpunkten; Windows meldet einem Skript die skalierte Groesse
+function Get-ScreenSize {
   $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-  $bitmap = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+  $scale = [LwWindow]::Scale()
+  New-Object System.Drawing.Size ([Math]::Round($bounds.Width * $scale)), ([Math]::Round($bounds.Height * $scale))
+}
+
+function Save-Screen([string]$Png) {
+  $size = Get-ScreenSize
+  $bitmap = New-Object System.Drawing.Bitmap $size.Width, $size.Height
   $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
-  $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+  $graphics.CopyFromScreen([System.Drawing.Point]::Empty, [System.Drawing.Point]::Empty, $size)
   $graphics.Dispose()
   Save-Bitmap $bitmap $Png
 }
